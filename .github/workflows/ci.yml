@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt ruff
+      # Lint the whole plugin; format-check only tests/ (the generated starter
+      # __init__ is yours to shape). Broaden to `ruff format --check .` once you've
+      # run `ruff format .` on your code.
+      - run: ruff check . && ruff format --check tests/
+      - run: pytest -q

@@ -1,0 +1,204 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Processes</title>
+<script>
+  window.__base = location.pathname.split('/plugins/')[0];
+  var l = document.createElement('link'); l.rel = 'stylesheet';
+  l.href = window.__base + '/_ds/plugin-kit.css'; document.head.appendChild(l);
+</script>
+<style>
+  body { margin: 0; padding: 20px 24px; background: var(--pl-color-bg); color: var(--pl-color-fg);
+         font-family: var(--pl-font-sans, system-ui); font-size: var(--pl-font-size-sm, 13px); }
+  h1 { margin: 0 0 4px; font-size: var(--pl-font-size-xl, 20px); font-weight: var(--pl-font-weight-semibold, 600); }
+  .sub { color: var(--pl-color-fg-muted); margin-bottom: 16px; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .stat { background: var(--pl-color-bg-raised); border: 1px solid var(--pl-color-border);
+          border-radius: var(--pl-radius-md, 8px); padding: 10px 14px; min-width: 130px; }
+  .stat b { display: block; font-size: var(--pl-font-size-lg, 16px); }
+  .stat span { color: var(--pl-color-fg-muted); font-size: var(--pl-font-size-xs, 12px); }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .bar input[type=search] { flex: 1; min-width: 200px; padding: 7px 10px; background: var(--pl-color-bg-inset);
+          color: var(--pl-color-fg); border: 1px solid var(--pl-color-border); border-radius: var(--pl-radius, 6px); }
+  .bar label { display: flex; gap: 6px; align-items: center; color: var(--pl-color-fg-muted); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: var(--pl-font-weight-medium, 500); color: var(--pl-color-fg-muted);
+       border-bottom: 1px solid var(--pl-color-border-strong); padding: 8px; cursor: pointer; user-select: none;
+       position: sticky; top: 0; background: var(--pl-color-bg); }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  th.sorted { color: var(--pl-color-fg); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--pl-color-border); vertical-align: middle; }
+  tr:hover td { background: var(--pl-color-bg-hover); }
+  .name { font-weight: var(--pl-font-weight-medium, 500); }
+  .cmd { color: var(--pl-color-fg-subtle); font-family: var(--pl-font-mono, monospace); font-size: var(--pl-font-size-2xs, 11px);
+         max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meter { display: inline-block; width: 46px; height: 5px; border-radius: 3px; background: var(--pl-color-bg-inset);
+           margin-left: 6px; vertical-align: middle; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--pl-color-accent); }
+  .meter i.hot { background: var(--pl-color-status-warning); }
+  .meter i.very { background: var(--pl-color-status-error); }
+  .actions { white-space: nowrap; text-align: right; }
+  .actions button { margin-left: 4px; }
+  .lock { color: var(--pl-color-fg-subtle); font-size: var(--pl-font-size-xs, 12px); }
+  .toast { position: fixed; bottom: 18px; right: 18px; padding: 10px 14px; border-radius: var(--pl-radius-md, 8px);
+           background: var(--pl-color-bg-raised); border: 1px solid var(--pl-color-border-strong);
+           box-shadow: var(--pl-shadow-card); max-width: 420px; display: none; }
+  .toast.err { border-color: var(--pl-color-status-error); }
+  .toast.ok { border-color: var(--pl-color-status-success); }
+  dialog { background: var(--pl-color-bg-raised); color: var(--pl-color-fg); border: 1px solid var(--pl-color-border-strong);
+           border-radius: var(--pl-radius-lg, 10px); padding: 20px; max-width: 440px; }
+  dialog::backdrop { background: var(--pl-color-overlay); }
+  dialog p { color: var(--pl-color-fg-muted); }
+  dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .empty { padding: 30px; text-align: center; color: var(--pl-color-fg-muted); }
+</style>
+</head>
+<body>
+  <h1>Processes</h1>
+  <div class="sub" id="sub">Loading…</div>
+  <div class="stats" id="stats"></div>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Search by name, command, PID or user…">
+    <label><input type="checkbox" id="mine"> Only my processes</label>
+    <label><input type="checkbox" id="auto" checked> Auto-refresh (5s)</label>
+    <button class="pl-btn" id="refresh">Refresh</button>
+  </div>
+  <table>
+    <thead><tr>
+      <th data-sort="name">Name</th>
+      <th data-sort="pid" class="num">PID</th>
+      <th data-sort="user">User</th>
+      <th data-sort="cpu" class="num">CPU %</th>
+      <th data-sort="memory" class="num">Memory</th>
+      <th data-sort="age" class="num">Running for</th>
+      <th></th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" style="display:none">No processes match.</div>
+
+  <dialog id="confirm">
+    <h3 id="cTitle" style="margin-top:0"></h3>
+    <p id="cBody"></p>
+    <div class="row">
+      <button class="pl-btn" id="cCancel">Cancel</button>
+      <button class="pl-btn pl-btn--primary" id="cOk">Stop</button>
+    </div>
+  </dialog>
+  <div class="toast" id="toast"></div>
+
+<script type="module">
+const kit = await import(window.__base + '/_ds/plugin-kit.js');
+kit.initPluginView();
+
+const API = '/api/plugins/process-manager';
+const $ = (id) => document.getElementById(id);
+let state = { procs: [], sort: 'cpu', user: '', backend: '' };
+let timer = null, pending = null;
+
+function el(tag, props = {}, kids = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n[k] = v;
+  }
+  for (const c of kids) n.append(c);
+  return n;
+}
+function fmtMem(mb) { return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'; }
+function meter(v, max) {
+  const pct = Math.min(100, (v / max) * 100);
+  const i = el('i', { class: pct > 80 ? 'very' : pct > 40 ? 'hot' : '' }); i.style.width = pct + '%';
+  return el('span', { class: 'meter' }, [i]);
+}
+function toast(msg, ok) {
+  const t = $('toast'); t.textContent = msg; t.className = 'toast ' + (ok ? 'ok' : 'err'); t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), 5000);
+}
+
+async function load() {
+  try {
+    const r = await kit.apiFetch(API + '/processes?sort=' + state.sort);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    state.procs = d.processes; state.user = d.user; state.backend = d.backend;
+    render(d.summary);
+  } catch (e) { $('sub').textContent = 'Could not load processes: ' + e.message; }
+}
+
+function render(sum) {
+  $('sub').textContent = `${sum.count} processes · signed in as ${state.user || 'unknown'} · updated ${new Date().toLocaleTimeString()}`;
+  const s = $('stats'); s.replaceChildren();
+  const stat = (b, span) => s.append(el('div', { class: 'stat' }, [el('b', { text: b }), el('span', { text: span })]));
+  stat(String(sum.count), 'processes running');
+  stat(sum.cpu_total.toFixed(0) + '%', 'total CPU in use');
+  stat(fmtMem(sum.mem_total_mb), 'total memory in use');
+  if (sum.top_cpu) stat(sum.top_cpu.name, `busiest (${sum.top_cpu.cpu}% CPU)`);
+  if (sum.top_mem) stat(sum.top_mem.name, `largest (${fmtMem(sum.top_mem.mem_mb)})`);
+
+  document.querySelectorAll('th[data-sort]').forEach(th => th.classList.toggle('sorted', th.dataset.sort === state.sort));
+  const q = $('q').value.trim().toLowerCase();
+  const mine = $('mine').checked;
+  let list = state.procs.filter(p => (!mine || p.user === state.user) &&
+    (!q || p.name.toLowerCase().includes(q) || p.command.toLowerCase().includes(q) || String(p.pid) === q || p.user.toLowerCase() === q));
+  if (state.sort === 'user') list.sort((a, b) => a.user.localeCompare(b.user));
+  const maxCpu = Math.max(100, ...list.map(p => p.cpu));
+  const maxMem = Math.max(1, ...list.map(p => p.mem_mb));
+  const rows = $('rows'); rows.replaceChildren();
+  for (const p of list.slice(0, 400)) {
+    const actions = el('td', { class: 'actions' });
+    if (p.protected) actions.append(el('span', { class: 'lock', text: '🔒 ' + p.protected, title: 'Protected — cannot be stopped here' }));
+    else {
+      actions.append(el('button', { class: 'pl-btn', text: 'Stop', title: 'Ask it to quit (SIGTERM)', onclick: () => ask(p, false) }));
+      actions.append(el('button', { class: 'pl-btn', text: 'Force quit', title: 'Kill immediately (SIGKILL)', onclick: () => ask(p, true) }));
+    }
+    rows.append(el('tr', {}, [
+      el('td', {}, [el('div', { class: 'name', text: p.name }), el('div', { class: 'cmd', text: p.command, title: p.command })]),
+      el('td', { class: 'num', text: String(p.pid) }),
+      el('td', { text: p.user }),
+      el('td', { class: 'num' }, [document.createTextNode(p.cpu.toFixed(1)), meter(p.cpu, maxCpu)]),
+      el('td', { class: 'num' }, [document.createTextNode(fmtMem(p.mem_mb)), meter(p.mem_mb, maxMem)]),
+      el('td', { class: 'num', text: p.elapsed }),
+      actions,
+    ]));
+  }
+  $('empty').style.display = list.length ? 'none' : 'block';
+}
+
+function ask(p, force) {
+  pending = { p, force };
+  $('cTitle').textContent = (force ? 'Force quit ' : 'Stop ') + p.name + '?';
+  $('cBody').textContent = force
+    ? `This kills ${p.name} (PID ${p.pid}) immediately. Unsaved work in it will be lost.`
+    : `This asks ${p.name} (PID ${p.pid}) to quit. Most apps save and close cleanly.`;
+  $('cOk').textContent = force ? 'Force quit' : 'Stop';
+  $('confirm').showModal();
+}
+$('cCancel').onclick = () => { pending = null; $('confirm').close(); };
+$('cOk').onclick = async () => {
+  $('confirm').close();
+  if (!pending) return;
+  const { p, force } = pending; pending = null;
+  try {
+    const r = await kit.apiFetch(`${API}/processes/${p.pid}/stop`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force }) });
+    const d = await r.json();
+    toast(d.message, d.ok);
+  } catch (e) { toast('Stop failed: ' + e.message, false); }
+  load();
+};
+
+document.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => { state.sort = th.dataset.sort; load(); });
+$('q').oninput = () => render(summaryOf());
+$('mine').onchange = () => render(summaryOf());
+$('refresh').onclick = load;
+$('auto').onchange = () => schedule();
+function summaryOf() { return state._sum || { count: state.procs.length, cpu_total: 0, mem_total_mb: 0 }; }
+const _render = render;
+render = (sum) => { state._sum = sum; _render(sum); };
+function schedule() { clearInterval(timer); if ($('auto').checked) timer = setInterval(load, 5000); }
+schedule(); load();
+</script>
+</body>
+</html>
