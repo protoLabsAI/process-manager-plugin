@@ -158,6 +158,62 @@ def test_number_formats(bc):
     assert bc.mem(None) == "0 MB" and bc.mem(float("inf")) == "0 MB"
 
 
+def test_table_cells_stay_short_for_a_360px_phone(bc):
+    assert [bc.cpu_cell(v) for v in (0, 3.5, 42.4, 1234.5, 9999.4, 9999.6, 123456.0, None)] == [
+        "0%",
+        "3.5%",
+        "42%",
+        "1234%",
+        "9999%",
+        ">9999%",
+        ">9999%",
+        "0%",
+    ]
+    tb = 1024 * 1024
+    assert [bc.mem_cell(v) for v in (0, 999, 12.3 * 1024, 999 * 1024, 1000 * 1024, 12.3 * tb, 250 * tb)] == [
+        "0 MB",
+        "999 MB",
+        "12.3 GB",
+        "999 GB",
+        "1.0 TB",
+        "12.3 TB",
+        "250 TB",
+    ]
+    assert bc.mem_cell(1000 * tb) == ">999 TB" and bc.mem_cell(float("inf")) == "0 MB"
+    # Below 1000 GB the cell is exactly the shared ``mem`` format.
+    assert all(bc.mem_cell(v) == bc.mem(v) for v in (1, 312.4, 9000, 200_000, 1023 * 999))
+
+
+def test_wrap_run_parameter_and_default(bc):
+    assert bc.wrap("a" * 40) == bc.wrap("a" * 40, bc.RUN_MAX)  # default cadence unchanged
+    assert bc.wrap("a" * 14, 6).split(ZWSP) == ["a" * 6, "a" * 6, "aa"]
+    assert bc.wrap("com.apple.WebKit", 6).split(ZWSP)[0] == "com."
+    assert bc.wrap("a" * 40, 99) == bc.wrap("a" * 40)  # never looser than RUN_MAX
+
+
+def test_table_label_shrinks_and_hostile_rows_all_fit(bc):
+    procs = [
+        _proc(
+            4194304 - i,
+            "W" * 60,
+            user="W" * 40,
+            elapsed="W" * 30,
+            cpu=123456.0,
+            mem_mb=9999999999.0,
+            protected="core OS process" if i % 2 else None,
+            owner_note="W" * 40 if i % 3 else None,
+        )
+        for i in range(10)
+    ]
+    kind, props = bc.list_props(_snap(procs), "cpu", 10, captured_at=WHEN)
+    _assert_bounded(bc, kind, props)
+    assert len(props["rows"]) == 10  # all ten rows survive the 2048-byte cap
+    for label, cpu, memory in props["rows"]:
+        assert max(len(run) for run in label.replace(ZWSP, " ").split(" ")) <= bc.LABEL_RUN
+        assert cpu == ">9999%" and memory == ">999 TB"
+    assert props["columns"] == list(bc.COLUMNS)
+
+
 # ── list / find tables ─────────────────────────────────────────────────────────────────
 def test_list_table_columns_rows_title_and_source(bc):
     procs = [
@@ -168,7 +224,7 @@ def test_list_table_columns_rows_title_and_source(bc):
     kind, props = bc.list_props(_snap(procs), "cpu", 25, captured_at=WHEN)
     assert kind == "table"
     _assert_bounded(bc, kind, props)
-    assert props["columns"] == ["Process · PID · user · running", "CPU", "Memory"]
+    assert props["columns"] == ["Process · PID · user · running", "CPU", "Mem"]
     assert len(props["rows"]) == 10
     assert [_plain(c) for c in props["rows"][0]] == ["hog · 4242 · alice · 1h 02m", "928%", "300 MB"]
     assert [_plain(c) for c in props["rows"][1]][2] == "8.8 GB"

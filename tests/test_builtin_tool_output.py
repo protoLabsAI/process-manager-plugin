@@ -8,6 +8,7 @@ registration, frame page and gated ``card/<pid>`` read still serve v0.2.0 chat h
 """
 
 import asyncio
+import hashlib
 import importlib
 import json
 import sys
@@ -127,6 +128,45 @@ CASES = [
 ]
 
 
+# Pinned before the 360px built-in table card (bd-j1ov0): card payload shaping must never
+# change what the model reads. sha256 of each tool's full text-only output, and its first line.
+TEXT_GOLDEN = {
+    ("process_list", '{"limit": 25}'): (
+        "18 processes · CPU 58% of 16 cores · memory 9316 MB (sorted by cpu, showing 18)",
+        "8ca55992f6590dce8d0132c47b8a39f030575d7c8c68aaf4cd9e0a5d4eb05a92",
+    ),
+    ("process_list", '{"limit": 3, "sort_by": "memory"}'): (
+        "18 processes · CPU 58% of 16 cores · memory 9316 MB (sorted by memory, showing 3)",
+        "1571ceda2caea8538927b493c710368754f3ddefcc1354defd95a41d299dfa9c",
+    ),
+    ("process_find", '{"query": "kid"}'): (
+        "14 match 'kid':",
+        "d5ffd2f574e1795542e5934b7b2c0588c6cbab890b462d6dd05dceba36dc060e",
+    ),
+    ("process_info", '{"pid": 4242}'): ("{", "b33452df13a01842f41c8443e7c0674f3b55a6fb1c52cff0c9722d400eb4ce1a"),
+    ("process_stop", '{"pid": 4242}'): (
+        "hog (4242) stopped.",
+        "cd30c2fbbb8a7ddd941583928babeb4f5ffe7f66025ca70e7c86e478166175f7",
+    ),
+    ("process_stop", '{"pid": 900}'): (
+        "Refused: rootd (900) is owned by root, not by this agent's account (alice).",
+        "a1cf8b749b08c130260fc4628a95f32acd1763ade3752c77c8fe77d5285d7bc9",
+    ),
+    ("process_stop", '{"pid": 999999}'): (
+        "No process with PID 999999.",
+        "630d282ffac8fcedb4ec1223cb8d9f0657f6da42bbeb408609554fc4b5b04d2f",
+    ),
+}
+# sha256 of every registered tool's model-facing description.
+DESCRIPTION_GOLDEN = {
+    "process_list": "5c4c1eaef91292461b0e2b47e513fc06a91687ec5af1ddf1aec3ba79d8a99295",
+    "process_find": "3ab7ea20eecab8f476446ac039a50174c54997cbbe57449616939521e114a365",
+    "process_info": "4ef95e515acd42bfb840c3861831509208001a3897b724feff05af24473c1e59",
+    "process_stop": "13cb1139ab3590c97d325923a8601901981222ca14eee70d60d73459ffd1de27",
+    "process_open_view": "59b48ed8196df34e5b8e8789e433cae8ca12cfd7cdd0cb39b1f187653ba0034c",
+}
+
+
 # ── text prefix + exactly one final payload ────────────────────────────────────────────
 @pytest.mark.parametrize("name,args,kind", CASES)
 def test_each_tool_keeps_exact_text_and_appends_one_builtin_payload(
@@ -141,6 +181,21 @@ def test_each_tool_keeps_exact_text_and_appends_one_builtin_payload(
     assert got == kind and len(encoder) == 1 and encoder[0] == (kind, props)
     assert bc.validate(kind, props) is None
     assert "process-card" not in {c for c, _ in encoder}
+
+
+@pytest.mark.parametrize("name,args,kind", CASES)
+def test_tool_text_prefix_is_pinned(plugin, procs, encoder, no_kill, monkeypatch, name, args, kind):
+    first, digest = TEXT_GOLDEN[(name, json.dumps(args, sort_keys=True))]
+    text, _, _ = _split(_run(_reg(plugin), name, args))
+    assert text.splitlines()[0] == first
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == digest
+    assert text == _text_only(monkeypatch, plugin, name, args)
+
+
+def test_tool_descriptions_are_pinned(plugin):
+    got = {t.name: hashlib.sha256(t.description.encode("utf-8")).hexdigest() for t in _reg(plugin).tools}
+    assert got == DESCRIPTION_GOLDEN
+    assert set(TEXT_GOLDEN) == {(n, json.dumps(a, sort_keys=True)) for n, a, _ in CASES}
 
 
 def test_every_registered_card_tool_is_covered(plugin):
