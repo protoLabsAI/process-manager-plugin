@@ -474,4 +474,6 @@ def test_attach_failures_return_exact_text(bc, encoder, monkeypatch):
 def test_legacy_cards_module_untouched(plugin):
     cards = importlib.import_module(plugin.__name__ + ".cards")
     assert cards.KIND == "process-card" and callable(cards.attach)
-    assert "builtin_cards" not in (ROOT / "__init__.py").read_text(encoding="utf-8")
+    src = (ROOT / "__init__.py").read_text(encoding="utf-8")
+    # Tools emit built-in cards; the legacy kind stays registered for v0.2.0 chat history.
+    assert "cards.register(registry)" in src and "cards.attach(" not in src.replace("builtin_cards.attach(", "")
