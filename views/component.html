@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Process card</title>
+<script>
+  // Slug-aware base (ADR 0042): "" on the host window, "/agents/<slug>" under the fleet
+  // proxy. The DS kit stylesheet is public (/_ds/), so this opaque-origin, bearer-less frame
+  // can load it; the --pl-* tokens it reads are re-pointed by the host's theme message.
+  (function () {
+    var base = location.pathname.split('/plugins/')[0];
+    var l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = base + '/_ds/plugin-kit.css';
+    document.head.appendChild(l);
+  })();
+</script>
+<style>
+  /* Layout only (pm-*). Every colour is a --pl-* token; components are the DS kit classes. */
+  html, body { margin: 0; padding: 0; background: var(--pl-color-bg); color: var(--pl-color-fg);
+               font-family: var(--pl-font-sans, system-ui); font-size: var(--pl-font-size-sm, 13px); }
+  body { padding: var(--pl-space-1, 4px); }
+  *, *::before, *::after { box-sizing: border-box; }
+  .pm { min-width: 0; max-width: 100%; }
+  .pm-card { display: grid; gap: var(--pl-space-3, 12px); min-width: 0; overflow-wrap: anywhere; }
+  .pm-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pl-space-1, 4px) var(--pl-space-3, 12px); }
+  .pm-title { margin: 0; font-size: var(--pl-font-size-base, 14px); font-weight: var(--pl-font-weight-semibold, 600);
+              color: var(--pl-color-fg); min-width: 0; overflow-wrap: anywhere; }
+  .pm-meta, .pm-muted, .pm-owner, .pm-sub, .pm-protected { color: var(--pl-color-fg-muted); }
+  .pm-meta { font-size: var(--pl-font-size-xs, 12px); }
+  .pm-stats { --pl-stats-cols: 3; padding: var(--pl-space-3, 12px) 0; gap: var(--pl-space-3, 12px) var(--pl-space-4, 16px); }
+  .pm-stats .pl-stat { min-width: 0; }
+  .pm-unit { font-size: var(--pl-font-size-xs, 12px); color: var(--pl-color-fg-muted); }
+  .pm-tops { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr);
+             gap: var(--pl-space-1, 4px) var(--pl-space-3, 12px); }
+  .pm-tops dt { color: var(--pl-color-fg-muted); }
+  .pm-tops dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .pm-table { table-layout: fixed; width: 100%; }
+  .pm-table th, .pm-table td { overflow-wrap: anywhere; vertical-align: top; }
+  .pm-table .pm-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pm-c-pid { width: 4.5rem; } .pm-c-user { width: 6rem; } .pm-c-cpu { width: 4.5rem; }
+  .pm-c-mem { width: 5.5rem; } .pm-c-age { width: 6rem; }
+  .pm-name { font-weight: var(--pl-font-weight-medium, 500); }
+  .pm-marks { display: flex; flex-wrap: wrap; gap: 2px var(--pl-space-2, 8px); margin-top: 2px;
+              font-size: var(--pl-font-size-xs, 12px); }
+  .pm-protected { display: inline-flex; align-items: center; gap: 4px; }
+  .pm-lock { width: 12px; height: 12px; flex: none; color: var(--pl-color-fg-muted); }
+  .pm-sub { display: none; margin-top: 2px; font-size: var(--pl-font-size-xs, 12px); }
+  .pm-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr);
+              gap: var(--pl-space-1, 4px) var(--pl-space-4, 16px); }
+  .pm-facts dt { color: var(--pl-color-fg-muted); }
+  .pm-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .pm-children { margin: 0; padding-left: 1.1rem; }
+  .pm-section-title { margin: 0 0 var(--pl-space-1, 4px); font-size: var(--pl-font-size-xs, 12px);
+                      font-weight: var(--pl-font-weight-medium, 500); color: var(--pl-color-fg-muted); }
+  .pm-cmd { margin: 0; max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+            word-break: break-word; font-family: var(--pl-font-mono, monospace); font-size: var(--pl-font-size-xs, 12px);
+            background: var(--pl-color-bg-inset); color: var(--pl-color-fg); border: var(--pl-border-width, 1px) solid var(--pl-color-border);
+            border-radius: var(--pl-radius, 6px); padding: var(--pl-space-2, 8px); }
+  .pm-skel { height: 12px; }
+  .pm-skel--short { width: 60%; }
+  .pm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pl-space-2, 8px); }
+  .pm-note { font-size: var(--pl-font-size-xs, 12px); color: var(--pl-color-fg-muted); }
+  .pm-empty { padding: var(--pl-space-2, 8px) 0; }
+  /* Narrow frame (phone / rail): keep Name + CPU columns and fold PID, user, memory and
+     running time into a wrapped subline under the name — never clipped away. */
+  @media (max-width: 520px) {
+    .pm-wide { display: none; }
+    .pm-sub { display: block; }
+    .pm-stats { --pl-stats-cols: 2; }
+  }
+</style>
+</head>
+<body>
+<div id="pm-root"></div>
+<script id="pm-frame">
+// Process card frame (ADR 0118 D5) — the `process-card` kind's page. The console mounts us in a
+// sandbox="allow-scripts" iframe on an OPAQUE origin with no operator credentials; everything arrives over
+// postMessage from window.parent:
+//   handshake     loaded at `<page>#pair=<hex>`; we post protoComponent:ready {pair} ONCE and the
+//                 host answers with ONE protoComponent:init {props, theme, nonce}.
+//   host → frame  protoComponent:theme {theme}, protoComponent:readResult {cid, ok, status, json|error},
+//                 protoComponent:bridgeResult {cid, ok, error?}
+//   frame → host  protoComponent:read {cid, path:'card/<pid>', nonce}   (detail only, one-time)
+//                 protoComponent:openView {cid, nonce, view:'main', message}
+//                 protoComponent:height {height}
+// Untrusted strings are rendered via textContent only. No data fetch of our own, no polling and
+// no destructive action — stopping stays a confirmed agent tool call.
+(function () {
+  'use strict';
+
+  var MODES = { list: 1, find: 1, detail: 1, stop: 1 };
+  var SORT_LABEL = { cpu: 'CPU', memory: 'memory', name: 'name', pid: 'PID', age: 'running time' };
+  var MAX_ROWS = 10;
+  var MAX_CHILDREN = 10;
+  var MAX_QUERY = 64;
+  var MAX_COMMAND = 2000;
+  var READ_TIMEOUT_MS = 15000;
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
+  var root = document.getElementById('pm-root');
+  var parentWin = window.parent;
+  var state = {
+    readySent: false,
+    initDone: false,
+    props: null,
+    nonce: null,
+    cid: 0,
+    read: null, // detail command read: {cid, status:'loading'|'ok'|'exited'|'error', command, error}
+    readTimer: null,
+    view: null, // openView: {cid, pending, note}
+  };
+
+  // ── helpers ───────────────────────────────────────────────────────────────────
+
+  function post(msg) {
+    try { parentWin.postMessage(msg, '*'); } catch (e) { /* host gone */ }
+  }
+
+  function readPair(hash) {
+    var m = /^#(?:.*&)?pair=([0-9a-fA-F]{16,128})(?:&|$)/.exec(String(hash || ''));
+    return m ? m[1] : null;
+  }
+
+  function str(v, max) {
+    if (typeof v !== 'string') return '';
+    return max && v.length > max ? v.slice(0, max) : v;
+  }
+
+  function num(v) {
+    return typeof v === 'number' && isFinite(v) ? v : null;
+  }
+
+  function isPid(v) {
+    return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0;
+  }
+
+  function fmtPct(v) {
+    var n = num(v);
+    if (n === null) return '—';
+    return (n >= 10 || Math.round(n) === n ? Math.round(n) : Math.round(n * 10) / 10) + '%';
+  }
+
+  function fmtMem(mb) {
+    var n = num(mb);
+    if (n === null) return '—';
+    if (n >= 1024) return (Math.round((n / 1024) * 10) / 10) + ' GB';
+    return Math.round(n) + ' MB';
+  }
+
+  function fmtCaptured(v) {
+    var ms = null;
+    if (typeof v === 'number' && isFinite(v)) ms = v < 1e12 ? v * 1000 : v;
+    else if (typeof v === 'string' && v) { var t = Date.parse(v); if (!isNaN(t)) ms = t; }
+    if (ms === null) return '';
+    try {
+      return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  function add(parent) {
+    for (var i = 1; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c === null || c === undefined || c === false) continue;
+      parent.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    }
+    return parent;
+  }
+
+  function lockIcon() {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'pm-lock');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    var body = document.createElementNS(SVG_NS, 'rect');
+    body.setAttribute('x', '3'); body.setAttribute('y', '7'); body.setAttribute('width', '10'); body.setAttribute('height', '7');
+    body.setAttribute('rx', '1.5'); body.setAttribute('fill', 'none'); body.setAttribute('stroke', 'currentColor'); body.setAttribute('stroke-width', '1.5');
+    var shackle = document.createElementNS(SVG_NS, 'path');
+    shackle.setAttribute('d', 'M5.5 7V5a2.5 2.5 0 0 1 5 0v2');
+    shackle.setAttribute('fill', 'none'); shackle.setAttribute('stroke', 'currentColor'); shackle.setAttribute('stroke-width', '1.5');
+    svg.appendChild(body);
+    svg.appendChild(shackle);
+    return svg;
+  }
+
+  /** Protection + owner markers: a neutral lock with visible "protected" text and its reason. */
+  function markers(protectedReason, ownerNote) {
+    var reason = str(protectedReason, 200);
+    var owner = str(ownerNote, 200);
+    if (!reason && !owner && protectedReason !== true) return null;
+    var wrap = el('div', 'pm-marks');
+    if (reason || protectedReason === true) {
+      var p = el('span', 'pm-protected');
+      add(p, lockIcon(), el('span', null, reason ? 'protected: ' + reason : 'protected'));
+      wrap.appendChild(p);
+    }
+    if (owner) wrap.appendChild(el('span', 'pm-owner', owner));
+    return wrap;
+  }
+
+  function stat(numText, unitText, label) {
+    var s = el('div', 'pl-stat');
+    var n = el('div', 'pl-stat__num', numText);
+    if (unitText) n.appendChild(el('span', 'pm-unit', ' ' + unitText));
+    add(s, n, el('div', 'pl-stat__label', label));
+    return s;
+  }
+
+  function header(title, props) {
+    var h = el('div', 'pm-head');
+    h.appendChild(el('h2', 'pm-title', title));
+    var cap = fmtCaptured(props.captured_at);
+    if (cap) h.appendChild(el('span', 'pm-meta', 'captured ' + cap));
+    return h;
+  }
+
+  function section(label) {
+    var s = el('section', 'pm');
+    s.setAttribute('aria-label', label);
+    return s;
+  }
+
+  // ── list / find ───────────────────────────────────────────────────────────────
+
+  function renderList(props) {
+    var find = props.mode === 'find';
+    var query = str(props.query, MAX_QUERY);
+    var sort = SORT_LABEL[props.sort] ? props.sort : 'cpu';
+    var title = find ? (query ? 'Processes matching “' + query + '”' : 'Matching processes') : 'Processes';
+    var sec = section(find ? 'Process search results' : 'Process list');
+    var card = el('div', 'pl-card pm-card');
+    sec.appendChild(card);
+    card.appendChild(header(title, props));
+
+    var summary = props.summary && typeof props.summary === 'object' ? props.summary : null;
+    if (summary) {
+      var stats = el('div', 'pl-stats pm-stats');
+      var count = num(summary.count);
+      var cores = num(summary.cpu_cores);
+      add(stats,
+        stat(count === null ? '—' : String(count), null, 'processes'),
+        stat(fmtPct(summary.cpu_machine_pct), cores === null ? null : 'of ' + cores + (cores === 1 ? ' core' : ' cores'), 'CPU'),
+        stat(fmtMem(summary.mem_total_mb), null, 'memory'));
+      card.appendChild(stats);
+      var tops = el('dl', 'pm-tops');
+      var tc = summary.top_cpu && typeof summary.top_cpu === 'object' ? summary.top_cpu : null;
+      var tm = summary.top_mem && typeof summary.top_mem === 'object' ? summary.top_mem : null;
+      if (tc) add(tops, el('dt', null, 'Busiest'), el('dd', 'pm-top-cpu',
+        (str(tc.name, 200) || 'unknown') + ' · PID ' + (isPid(tc.pid) ? tc.pid : '—') + ' · ' + fmtPct(tc.cpu) + ' CPU'));
+      if (tm) add(tops, el('dt', null, 'Largest'), el('dd', 'pm-top-mem',
+        (str(tm.name, 200) || 'unknown') + ' · PID ' + (isPid(tm.pid) ? tm.pid : '—') + ' · ' + fmtMem(tm.mem_mb)));
+      if (tc || tm) card.appendChild(tops);
+    }
+
+    var rows = Array.isArray(props.rows) ? props.rows.filter(function (r) { return r && typeof r === 'object'; }).slice(0, MAX_ROWS) : [];
+    if (!rows.length) {
+      card.appendChild(el('p', 'pl-empty pm-empty',
+        find && query ? 'No processes match “' + query + '”.' : 'No processes to show.'));
+      return sec;
+    }
+    var total = num(props.total);
+    var table = el('table', 'pl-table pm-table');
+    var caption = el('caption', 'pl-table__caption');
+    var shown = rows.length;
+    add(caption,
+      el('span', 'pl-table__caption-title',
+        (total !== null && total > shown ? 'Top ' + shown + ' of ' + total : shown) +
+        (shown === 1 && !(total > shown) ? ' process' : ' processes') + ' by ' + SORT_LABEL[sort]),
+      fmtCaptured(props.captured_at) ? el('span', 'pl-table__source', 'Snapshot captured ' + fmtCaptured(props.captured_at)) : null);
+    table.appendChild(caption);
+    var thead = el('thead');
+    var htr = el('tr');
+    [['Name', 'pm-c-name'], ['PID', 'pm-c-pid pm-num pm-wide'], ['User', 'pm-c-user pm-wide'],
+      ['CPU', 'pm-c-cpu pm-num'], ['Memory', 'pm-c-mem pm-num pm-wide'], ['Running', 'pm-c-age pm-wide']].forEach(function (h) {
+      var th = el('th', h[1], h[0]);
+      th.setAttribute('scope', 'col');
+      htr.appendChild(th);
+    });
+    thead.appendChild(htr);
+    table.appendChild(thead);
+    var tbody = el('tbody');
+    rows.forEach(function (r) {
+      var tr = el('tr', 'pm-row');
+      var name = str(r.name, 200) || 'unknown';
+      var pid = isPid(r.pid) ? String(r.pid) : '—';
+      var user = str(r.user, 100) || '—';
+      var mem = fmtMem(r.mem_mb);
+      var age = str(r.elapsed, 40) || '—';
+      var nameTd = el('td', 'pm-c-name');
+      add(nameTd, el('div', 'pm-name', name), markers(r.protected, r.owner_note),
+        el('div', 'pm-sub', 'PID ' + pid + ' · ' + user + ' · ' + mem + ' · running ' + age));
+      add(tr, nameTd,
+        el('td', 'pm-c-pid pm-num pm-wide', pid),
+        el('td', 'pm-c-user pm-wide', user),
+        el('td', 'pm-c-cpu pm-num', fmtPct(r.cpu)),
+        el('td', 'pm-c-mem pm-num pm-wide', mem),
+        el('td', 'pm-c-age pm-wide', age));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    card.appendChild(table);
+    card.appendChild(footer());
+    return sec;
+  }
+
+  // ── detail ────────────────────────────────────────────────────────────────────
+
+  function fact(dl, label, value) {
+    if (value === null || value === undefined) return;
+    add(dl, el('dt', null, label), typeof value === 'string' ? el('dd', null, value) : add(el('dd'), value));
+  }
+
+  function renderDetail(props) {
+    var name = str(props.name, 200) || 'unknown';
+    var pid = isPid(props.pid) ? props.pid : null;
+    var sec = section('Process details');
+    var card = el('div', 'pl-card pm-card');
+    sec.appendChild(card);
+    card.appendChild(header(name + (pid !== null ? ' · PID ' + pid : ''), props));
+    var marks = markers(props.protected, props.owner_note);
+    if (marks) card.appendChild(marks);
+
+    var dl = el('dl', 'pm-facts');
+    fact(dl, 'PID', pid !== null ? String(pid) : '—');
+    fact(dl, 'User', str(props.user, 100) || '—');
+    fact(dl, 'Status', str(props.status, 60) || '—');
+    fact(dl, 'CPU', fmtPct(props.cpu));
+    fact(dl, 'Memory', fmtMem(props.mem_mb));
+    fact(dl, 'Running', str(props.elapsed, 40) || '—');
+    var parent = props.parent && typeof props.parent === 'object' ? props.parent : null;
+    fact(dl, 'Parent', parent ? (str(parent.name, 200) || 'unknown') + ' (PID ' + (isPid(parent.pid) ? parent.pid : '—') + ')' : 'none');
+    var kids = Array.isArray(props.children) ? props.children.filter(function (c) { return c && typeof c === 'object'; }).slice(0, MAX_CHILDREN) : [];
+    var kidsTotal = num(props.children_total);
+    if (kidsTotal === null) kidsTotal = kids.length;
+    if (kids.length) {
+      var ul = el('ul', 'pm-children');
+      kids.forEach(function (c) {
+        ul.appendChild(el('li', null, (str(c.name, 200) || 'unknown') + ' (PID ' + (isPid(c.pid) ? c.pid : '—') + ')'));
+      });
+      if (kidsTotal > kids.length) ul.appendChild(el('li', 'pm-muted', 'and ' + (kidsTotal - kids.length) + ' more'));
+      fact(dl, 'Children', ul);
+    } else {
+      fact(dl, 'Children', kidsTotal > 0 ? kidsTotal + ' (not listed)' : 'none');
+    }
+    card.appendChild(dl);
+
+    var cmd = el('div', 'pm-command');
+    cmd.appendChild(el('h3', 'pm-section-title', 'Command line'));
+    var r = state.read;
+    if (!state.nonce || pid === null) {
+      cmd.appendChild(el('p', 'pm-note', 'The command line is not available in this card. Open the Processes view to see it.'));
+    } else if (!r || r.status === 'loading') {
+      var sk = el('div', 'pl-skel-lines');
+      sk.setAttribute('aria-busy', 'true');
+      sk.setAttribute('aria-label', 'Loading command line');
+      add(sk, el('span', 'pl-skel pm-skel'), el('span', 'pl-skel pm-skel pm-skel--short'));
+      cmd.appendChild(sk);
+    } else if (r.status === 'ok') {
+      if (r.command) {
+        cmd.appendChild(el('pre', 'pm-cmd', r.command));
+        if (r.truncated) cmd.appendChild(el('p', 'pm-note', 'Shortened to the first ' + MAX_COMMAND + ' characters.'));
+      } else {
+        cmd.appendChild(el('p', 'pm-note', 'No command line was reported for this process.'));
+      }
+    } else if (r.status === 'exited') {
+      var ex = el('div', 'pl-callout pl-callout--info pm-exited');
+      add(ex, el('div', 'pl-callout__title', 'Process ' + pid + ' has exited'),
+        el('div', 'pl-callout__body', 'The details above are the snapshot from when this card was made.'));
+      cmd.appendChild(ex);
+    } else {
+      var al = el('div', 'pl-alert pl-alert--error pm-read-error');
+      al.setAttribute('role', 'alert');
+      var body = el('div', 'pl-alert__body');
+      add(body, el('div', 'pl-alert__title', 'Couldn’t load the command line'),
+        el('div', 'pl-alert__text', r.error || 'The read failed.'));
+      var retry = el('button', 'pl-btn pl-btn--sm pl-alert__action', 'Try again');
+      retry.setAttribute('type', 'button');
+      retry.addEventListener('click', function () { startRead(); });
+      add(al, body, retry);
+      cmd.appendChild(al);
+    }
+    card.appendChild(cmd);
+    card.appendChild(footer());
+    return sec;
+  }
+
+  // ── stop ──────────────────────────────────────────────────────────────────────
+
+  function renderStop(props) {
+    var name = str(props.name, 200) || 'unknown';
+    var pid = isPid(props.pid) ? props.pid : null;
+    var who = name + (pid !== null ? ' (PID ' + pid + ')' : '');
+    var action = props.action === 'quit' || props.action === 'force quit' ? props.action : null;
+    var message = str(props.message, 500);
+    var sec = section('Stop result');
+    var card = el('div', 'pl-card pm-card');
+    sec.appendChild(card);
+    card.appendChild(header('Stop ' + who, props));
+    var kind, title;
+    if (props.ok === true && props.exited === false) {
+      kind = 'warning'; title = who + ' is still running';
+    } else if (props.ok === true) {
+      kind = 'success'; title = (action === 'force quit' ? 'Force quit ' : 'Stopped ') + who;
+    } else {
+      kind = 'error'; title = 'Stop refused for ' + who;
+    }
+    var c = el('div', 'pl-callout pl-callout--' + kind + ' pm-stop pm-stop--' + kind);
+    c.setAttribute('role', 'status');
+    c.appendChild(el('div', 'pl-callout__title', title));
+    var bodyText = message;
+    if (action && props.ok === true) bodyText = (bodyText ? bodyText + ' ' : '') + '(' + action + ')';
+    if (bodyText) c.appendChild(el('div', 'pl-callout__body', bodyText));
+    card.appendChild(c);
+    card.appendChild(footer());
+    return sec;
+  }
+
+  // ── footer: Open in Processes ───────────────────────────────────────────────────
+
+  function footer() {
+    var f = el('div', 'pm-foot');
+    if (!state.nonce) return f; // no capability ⇒ no bridge ⇒ no button
+    var b = el('button', 'pl-btn pl-btn--sm pl-btn--ghost pm-open', 'Open in Processes');
+    b.setAttribute('type', 'button');
+    if (state.view && state.view.pending) b.disabled = true;
+    b.addEventListener('click', openProcesses);
+    f.appendChild(b);
+    if (state.view && state.view.note) {
+      var n = el('span', 'pm-note', state.view.note);
+      n.setAttribute('role', 'status');
+      f.appendChild(n);
+    }
+    return f;
+  }
+
+  function openProcesses() {
+    if (!state.nonce || (state.view && state.view.pending)) return;
+    var cid = ++state.cid;
+    state.view = { cid: cid, pending: true, note: '' };
+    // No focus payload: the host's openView contract needs a plugin-namespaced message object,
+    // so we send a bare "open" nudge that names no process.
+    post({ type: 'protoComponent:openView', cid: cid, nonce: state.nonce, view: 'main',
+      message: { type: 'process-manager:open' } });
+    render();
+  }
+
+  // ── detail read ───────────────────────────────────────────────────────────────
+
+  function startRead() {
+    var p = state.props;
+    if (!p || p.mode !== 'detail' || !state.nonce || !isPid(p.pid)) return;
+    var cid = ++state.cid;
+    state.read = { cid: cid, status: 'loading' };
+    if (state.readTimer) clearTimeout(state.readTimer);
+    state.readTimer = setTimeout(function () {
+      if (state.read && state.read.cid === cid && state.read.status === 'loading') {
+        state.read = { cid: cid, status: 'error', error: 'The read timed out.' };
+        render();
+      }
+    }, READ_TIMEOUT_MS);
+    post({ type: 'protoComponent:read', cid: cid, path: 'card/' + p.pid, nonce: state.nonce });
+    render();
+  }
+
+  function onReadResult(d) {
+    var r = state.read;
+    if (!r || r.status !== 'loading' || d.cid !== r.cid) return;
+    if (state.readTimer) { clearTimeout(state.readTimer); state.readTimer = null; }
+    if (d.ok) {
+      var json = d.json && typeof d.json === 'object' ? d.json : {};
+      var command = typeof json.command === 'string' ? json.command : '';
+      var truncated = command.length > MAX_COMMAND;
+      state.read = { cid: r.cid, status: 'ok', command: truncated ? command.slice(0, MAX_COMMAND) : command, truncated: truncated };
+    } else if (d.status === 404) {
+      state.read = { cid: r.cid, status: 'exited' };
+    } else {
+      var detail = d.json && typeof d.json.detail === 'string' ? d.json.detail : '';
+      var err = str(detail || (typeof d.error === 'string' ? d.error : '') || (d.status ? 'HTTP ' + d.status : ''), 300);
+      state.read = { cid: r.cid, status: 'error', error: err };
+    }
+    render();
+  }
+
+  function onBridgeResult(d) {
+    var v = state.view;
+    if (!v || !v.pending || d.cid !== v.cid) return;
+    state.view = { cid: v.cid, pending: false,
+      note: d.ok ? '' : str(typeof d.error === 'string' && d.error ? d.error : 'The Processes view could not be opened from here.', 300) };
+    render();
+  }
+
+  // ── theme / render / height ─────────────────────────────────────────────────────
+
+  function applyTheme(theme) {
+    if (!theme || typeof theme !== 'object') return;
+    var style = document.documentElement.style;
+    Object.keys(theme).forEach(function (k) {
+      var v = theme[k];
+      if (!/^--pl-[a-z0-9-]+$/i.test(k) || typeof v !== 'string' || /[<>{};]/.test(v)) return;
+      style.setProperty(k, v);
+    });
+  }
+
+  function postHeight() {
+    // The content's own height (body box), not the viewport: a scrollHeight on <html> is never
+    // smaller than the iframe, so the host could only ever grow us.
+    var b = document.body;
+    var h = b && typeof b.getBoundingClientRect === 'function' ? b.getBoundingClientRect().height : (b && b.scrollHeight) || 0;
+    h = Math.ceil(h);
+    post({ type: 'protoComponent:height', height: h });
+  }
+
+  function validProps(p) {
+    return p && typeof p === 'object' && p.v === 1 && typeof p.mode === 'string' && MODES[p.mode] === 1;
+  }
+
+  function render() {
+    var p = state.props;
+    var node;
+    if (!validProps(p)) {
+      node = section('Process card');
+      var c = el('div', 'pl-card pm-card');
+      c.appendChild(el('p', 'pl-empty pm-empty', 'This process card can’t be shown.'));
+      node.appendChild(c);
+    } else if (p.mode === 'detail') node = renderDetail(p);
+    else if (p.mode === 'stop') node = renderStop(p);
+    else node = renderList(p);
+    root.replaceChildren(node);
+    postHeight();
+  }
+
+  // ── messages ──────────────────────────────────────────────────────────────────
+
+  function onMessage(e) {
+    if (!e || e.source !== parentWin) return; // only our host
+    var d = e.data;
+    if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
+    if (d.type === 'protoComponent:init') {
+      if (state.initDone) return; // exactly one init per mount
+      state.initDone = true;
+      state.props = d.props && typeof d.props === 'object' ? d.props : null;
+      state.nonce = typeof d.nonce === 'string' && /^[0-9a-fA-F]{16,128}$/.test(d.nonce) ? d.nonce : null;
+      applyTheme(d.theme);
+      render();
+      if (validProps(state.props) && state.props.mode === 'detail') startRead();
+      return;
+    }
+    if (!state.initDone) return;
+    if (d.type === 'protoComponent:theme') { applyTheme(d.theme); postHeight(); }
+    else if (d.type === 'protoComponent:readResult') onReadResult(d);
+    else if (d.type === 'protoComponent:bridgeResult') onBridgeResult(d);
+  }
+
+  window.addEventListener('message', onMessage);
+  if (typeof window.ResizeObserver === 'function' && document.body) {
+    try { new window.ResizeObserver(function () { if (state.initDone) postHeight(); }).observe(document.body); } catch (e) { /* optional */ }
+  }
+  var pair = readPair(location.hash);
+  if (pair && !state.readySent) {
+    state.readySent = true;
+    post({ type: 'protoComponent:ready', pair: pair });
+  }
+})();
+</script>
+</body>
+</html>
