@@ -35,8 +35,11 @@ make gate    # ruff check . && ruff format --check . && pytest -q && node --test
 - `register(registry)` in `__init__.py` uses only: `registry.config`
   (`agent_access`), `registry.register_tool`, `registry.register_router` (page at
   `/plugins/process-manager`, bearer-gated data at `/api/plugins/process-manager`),
-  `registry.emit("stopped", ...)` (topic `process-manager.stopped`) and
-  `registry.navigate("main")`. Tests use the testkit's `FakeRegistry`.
+  `registry.emit("stopped", ...)` (topic `process-manager.stopped`),
+  `registry.navigate("main")` and, guarded for older hosts, `registry.register_component`
+  (kind `process-card`, `frame="component.html"`, `reads=["card/*"]`; see `cards.py`). Tools
+  append a card via `graph.components.encode_component` (lazy, optional) only when the host
+  accepted the kind; otherwise their text is unchanged. Tests use the testkit's `FakeRegistry`.
 - The chat card frame (`views/component.html`, kind `process-card`, ADR 0118 D5) runs in a
   `sandbox="allow-scripts"` iframe: pair/ready/init handshake, `--pl-*` theme over
   postMessage, one gated `card/<pid>` read for the detail command line, and `openView main`.

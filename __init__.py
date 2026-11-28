@@ -9,6 +9,7 @@ from langchain_core.tools import tool
 
 HERE = Path(__file__).resolve().parent
 VIEW = HERE / "views" / "index.html"
+COMPONENT = HERE / "views" / "component.html"
 log = logging.getLogger("protoagent.plugins.process-manager")
 
 
@@ -31,13 +32,15 @@ def register(registry):
     The engine is imported HERE, not at module top: test runners may import this file
     standalone (no parent package), where a top-level relative import would fail.
     """
-    from . import engine
+    from . import cards, engine
 
     raw_access = (registry.config or {}).get("agent_access")
     access = engine.resolve_access(raw_access)
     if raw_access not in (None, "", False) and str(raw_access).strip().lower() != access:
         log.warning("[process-manager] unknown agent_access %r — failing closed to 'off'", raw_access)
     allowed = set(engine.tools_for(access))
+    # The process-card frame (ADR 0118 D5): cards only when the host accepted the kind.
+    card_on = cards.register(registry)
 
     @tool
     async def process_list(sort_by: str = "cpu", limit: int = 25, only_mine: bool = False) -> str:
@@ -49,10 +52,11 @@ def register(registry):
         """
         snap = await asyncio.to_thread(engine.snapshot, sort_by, "", only_mine)
         s = snap["summary"]
-        return (
+        text = (
             f"{s['count']} processes · CPU {engine.cpu_label(s)} · memory {s['mem_total_mb']:.0f} MB "
             f"(sorted by {sort_by}, showing {min(limit, s['count'])})\n" + _table(snap["processes"], limit)
         )
+        return cards.attach(card_on, text, cards.list_props, snap, sort_by, limit)
 
     @tool
     async def process_find(query: str, limit: int = 25) -> str:
@@ -60,8 +64,10 @@ def register(registry):
         or whose PID or user equals it. Use to locate a process before inspecting or stopping it."""
         snap = await asyncio.to_thread(engine.snapshot, "cpu", query, False)
         if not snap["processes"]:
-            return f"No processes match {query!r}."
-        return f"{len(snap['processes'])} match {query!r}:\n" + _table(snap["processes"], limit)
+            text = f"No processes match {query!r}."
+        else:
+            text = f"{len(snap['processes'])} match {query!r}:\n" + _table(snap["processes"], limit)
+        return cards.attach(card_on, text, cards.find_props, snap, query, limit)
 
     @tool
     async def process_info(pid: int) -> str:
@@ -70,7 +76,7 @@ def register(registry):
         proc = await asyncio.to_thread(engine.get_process, pid)
         if proc is None:
             return f"No process with PID {pid}."
-        return json.dumps(proc, indent=2)
+        return cards.attach(card_on, json.dumps(proc, indent=2), cards.detail_props, proc)
 
     @tool
     async def process_stop(pid: int, force: bool = False) -> str:
@@ -84,7 +90,7 @@ def register(registry):
         res = await asyncio.to_thread(engine.stop_process, pid, force)
         if res.get("ok"):
             registry.emit("stopped", {"pid": pid, "name": res.get("name"), "force": force})
-        return res["message"]
+        return cards.attach(card_on, res["message"], cards.stop_props, res, pid)
 
     @tool
     async def process_open_view() -> str:
@@ -106,6 +112,10 @@ def register(registry):
     async def _view():
         return HTMLResponse(VIEW.read_text(encoding="utf-8"))
 
+    @page.get("/component.html")
+    async def _component():
+        return HTMLResponse(COMPONENT.read_text(encoding="utf-8"))
+
     # Page is public chrome (an iframe load can't carry a bearer); data is gated.
     registry.register_router(page, prefix="/plugins/process-manager")
 
@@ -121,6 +131,14 @@ def register(registry):
         if proc is None:
             return JSONResponse({"error": f"No process with PID {pid}."}, status_code=404)
         return JSONResponse(proc)
+
+    # The process-card frame's one gated read (reads=['card/*']): bounded detail + command.
+    @data.get("/card/{pid}")
+    async def _card(pid: int):
+        proc = await asyncio.to_thread(engine.get_process, pid)
+        if proc is None:
+            return JSONResponse({"error": f"No process with PID {pid}."}, status_code=404)
+        return JSONResponse(cards.card_detail(proc))
 
     @data.post("/processes/{pid}/stop")
     async def _stop(pid: int, body: dict = Body(default={})):

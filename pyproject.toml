@@ -1,6 +1,6 @@
 [project]
 name = "process-manager"
-version = "0.1.0"            # keep in lockstep with protoagent.plugin.yaml
+version = "0.2.0"            # keep in lockstep with protoagent.plugin.yaml
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
