@@ -10,49 +10,95 @@
   l.href = window.__base + '/_ds/plugin-kit.css'; document.head.appendChild(l);
 </script>
 <style>
-  body { margin: 0; padding: 20px 24px; background: var(--pl-color-bg); color: var(--pl-color-fg);
-         font-family: var(--pl-font-sans, system-ui); font-size: var(--pl-font-size-sm, 13px); }
-  h1 { margin: 0 0 4px; font-size: var(--pl-font-size-xl, 20px); font-weight: var(--pl-font-weight-semibold, 600); }
-  .sub { color: var(--pl-color-fg-muted); margin-bottom: 16px; }
-  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-  .stat { background: var(--pl-color-bg-raised); border: 1px solid var(--pl-color-border);
-          border-radius: var(--pl-radius-md, 8px); padding: 10px 14px; min-width: 130px; }
-  .stat b { display: block; font-size: var(--pl-font-size-lg, 16px); }
-  .stat span { color: var(--pl-color-fg-muted); font-size: var(--pl-font-size-xs, 12px); }
-  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-  .bar input[type=search] { flex: 1; min-width: 200px; padding: 7px 10px; background: var(--pl-color-bg-inset);
-          color: var(--pl-color-fg); border: 1px solid var(--pl-color-border); border-radius: var(--pl-radius, 6px); }
-  .bar label { display: flex; gap: 6px; align-items: center; color: var(--pl-color-fg-muted); }
+  body { margin: 0; padding: var(--pl-space-5) var(--pl-space-6); background: var(--pl-color-bg); color: var(--pl-color-fg);
+         font-family: var(--pl-font-sans); font-size: var(--pl-font-size-sm); }
+  h1 { margin: 0 0 var(--pl-space-1); font-size: var(--pl-font-size-xl); font-weight: var(--pl-font-weight-semibold); }
+  .sub { color: var(--pl-color-fg-muted); margin-bottom: var(--pl-space-4); }
+  .stats { display: flex; gap: var(--pl-space-3); flex-wrap: wrap; margin-bottom: var(--pl-space-4); }
+  .stat { background: var(--pl-color-bg-raised); border: var(--pl-border-width) solid var(--pl-color-border);
+          border-radius: var(--pl-radius-md); padding: var(--pl-space-2_5) var(--pl-space-3); min-width: 130px; }
+  .stat b { display: block; font-size: var(--pl-font-size-lg); }
+  .stat span { color: var(--pl-color-fg-muted); font-size: var(--pl-font-size-xs); }
+  .bar { display: flex; gap: var(--pl-space-2_5); align-items: center; flex-wrap: wrap; margin-bottom: var(--pl-space-3); }
+  .bar input[type=search] { flex: 1; min-width: 200px; padding: var(--pl-space-1_5) var(--pl-space-2_5); background: var(--pl-color-bg-inset);
+          color: var(--pl-color-fg); border: var(--pl-border-width) solid var(--pl-color-border); border-radius: var(--pl-radius); }
+  .bar label { display: flex; gap: var(--pl-space-1_5); align-items: center; color: var(--pl-color-fg-muted); }
   table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font-weight: var(--pl-font-weight-medium, 500); color: var(--pl-color-fg-muted);
-       border-bottom: 1px solid var(--pl-color-border-strong); padding: 8px; cursor: pointer; user-select: none;
+  th { text-align: left; font-weight: var(--pl-font-weight-medium); color: var(--pl-color-fg-muted);
+       border-bottom: var(--pl-border-width) solid var(--pl-color-border-strong); padding: var(--pl-space-2); cursor: pointer; user-select: none;
        position: sticky; top: 0; background: var(--pl-color-bg); }
   th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   th.sorted { color: var(--pl-color-fg); }
-  td { padding: 7px 8px; border-bottom: 1px solid var(--pl-color-border); vertical-align: middle; }
+  td { padding: var(--pl-space-1_5) var(--pl-space-2); border-bottom: var(--pl-border-width) solid var(--pl-color-border); vertical-align: middle; }
   tr:hover td { background: var(--pl-color-bg-hover); }
-  .name { font-weight: var(--pl-font-weight-medium, 500); }
-  .cmd { color: var(--pl-color-fg-subtle); font-family: var(--pl-font-mono, monospace); font-size: var(--pl-font-size-2xs, 11px);
+  .name { font-weight: var(--pl-font-weight-medium); }
+  .cmd { color: var(--pl-color-fg-subtle); font-family: var(--pl-font-mono); font-size: var(--pl-font-size-2xs);
          max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .meter { display: inline-block; width: 46px; height: 5px; border-radius: 3px; background: var(--pl-color-bg-inset);
-           margin-left: 6px; vertical-align: middle; overflow: hidden; }
+  .meter { display: inline-block; width: 46px; height: 5px; border-radius: var(--pl-radius-pill); background: var(--pl-color-bg-inset);
+           margin-left: var(--pl-space-1_5); vertical-align: middle; overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--pl-color-accent); }
   .meter i.hot { background: var(--pl-color-status-warning); }
   .meter i.very { background: var(--pl-color-status-error); }
   .actions { white-space: nowrap; text-align: right; }
-  .actions button { margin-left: 4px; }
-  .lock, .owner { color: var(--pl-color-fg-subtle); font-size: var(--pl-font-size-xs, 12px); }
-  .toast { position: fixed; bottom: 18px; right: 18px; padding: 10px 14px; border-radius: var(--pl-radius-md, 8px);
-           background: var(--pl-color-bg-raised); border: 1px solid var(--pl-color-border-strong);
+  .actions .pl-btn { margin-left: var(--pl-space-1); }
+  .lock, .owner { color: var(--pl-color-fg-subtle); font-size: var(--pl-font-size-xs); }
+  .toast { position: fixed; bottom: var(--pl-space-4); right: var(--pl-space-4); padding: var(--pl-space-2_5) var(--pl-space-3); border-radius: var(--pl-radius-md);
+           background: var(--pl-color-bg-raised); border: var(--pl-border-width) solid var(--pl-color-border-strong);
            box-shadow: var(--pl-shadow-card); max-width: 420px; display: none; }
   .toast.err { border-color: var(--pl-color-status-error); }
   .toast.ok { border-color: var(--pl-color-status-success); }
-  dialog { background: var(--pl-color-bg-raised); color: var(--pl-color-fg); border: 1px solid var(--pl-color-border-strong);
-           border-radius: var(--pl-radius-lg, 10px); padding: 20px; max-width: 440px; }
+  dialog { background: var(--pl-color-bg-raised); color: var(--pl-color-fg); border: var(--pl-border-width) solid var(--pl-color-border-strong);
+           border-radius: var(--pl-radius-lg); padding: var(--pl-space-5); max-width: 440px; }
   dialog::backdrop { background: var(--pl-color-overlay); }
   dialog p { color: var(--pl-color-fg-muted); }
-  dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-  .empty { padding: 30px; text-align: center; color: var(--pl-color-fg-muted); }
+  dialog .row { display: flex; justify-content: flex-end; gap: var(--pl-space-2); margin-top: var(--pl-space-4); }
+  .empty { padding: var(--pl-space-8); text-align: center; color: var(--pl-color-fg-muted); }
+  .bar .sortby { display: none; }
+  .pct { display: none; }
+  dialog h3 { margin-top: 0; }
+  .bar .pl-input:focus-visible { outline: calc(2 * var(--pl-border-width)) solid var(--pl-color-focus); outline-offset: var(--pl-border-width); }
+
+  @media (max-width: 640px) {
+    body { padding: var(--pl-space-4); }
+    .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pl-space-2); }
+    .stat { min-width: 0; }
+    .stat b, .stat span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar { flex-direction: column; align-items: stretch; gap: var(--pl-space-2); }
+    .bar input[type=search] { min-width: 0; }
+    .bar label { min-height: calc(var(--pl-space-8) + var(--pl-space-2)); }
+    .bar .sortby { display: flex; align-items: center; gap: var(--pl-space-2); color: var(--pl-color-fg-muted); }
+    .sortby select { flex: 1; min-width: 0; }
+    .tap { min-height: calc(var(--pl-space-8) + var(--pl-space-2)); }
+    thead { display: none; }
+    table, tbody { display: block; }
+    tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--pl-space-3); row-gap: var(--pl-space-1_5);
+         padding: var(--pl-space-3) 0; border-bottom: var(--pl-border-width) solid var(--pl-color-border); }
+    td { display: block; padding: 0; border: 0; }
+    tr:hover td { background: none; }
+    td.num { text-align: left; }
+    td.c-name { flex: 1 1 100%; min-width: 0; }
+    .cmd { max-width: 100%; }
+    td.c-cpu, td.c-mem { order: 1; flex: 0 0 calc(50% - var(--pl-space-3) / 2); min-width: 0;
+                         display: flex; align-items: center; gap: var(--pl-space-1_5); }
+    td.c-cpu::before { content: "CPU"; color: var(--pl-color-fg-muted); font-size: var(--pl-font-size-xs); }
+    td.c-mem::before { content: "Mem"; color: var(--pl-color-fg-muted); font-size: var(--pl-font-size-xs); }
+    td.c-cpu .meter, td.c-mem .meter { flex: 1; width: auto; margin-left: 0; }
+    .pct { display: inline; }
+    td.c-pid, td.c-user, td.c-age { order: 2; color: var(--pl-color-fg-muted); font-size: var(--pl-font-size-xs); }
+    td.c-pid::before { content: "PID "; }
+    td.c-user::before, td.c-age::before { content: "· "; color: var(--pl-color-fg-subtle); }
+    td.c-age::after { content: " running"; }
+    td.actions { order: 3; flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: var(--pl-space-2);
+                 white-space: normal; text-align: left; }
+    td.actions .pl-btn { margin: 0; flex: 1 1 auto; justify-content: center;
+                         min-height: calc(var(--pl-space-8) + var(--pl-space-2)); }
+    .lock, .owner { display: inline-flex; align-items: center; min-height: calc(var(--pl-space-8) + var(--pl-space-2)); }
+    dialog { box-sizing: border-box; max-width: calc(100vw - 2 * var(--pl-space-4));
+             max-height: calc(100dvh - 2 * var(--pl-space-4)); overflow-y: auto; padding: var(--pl-space-4); }
+    dialog h3, dialog p { overflow-wrap: anywhere; }
+    dialog .row .pl-btn { flex: 1; justify-content: center; min-height: calc(var(--pl-space-8) + var(--pl-space-2)); }
+    .toast { left: var(--pl-space-4); right: var(--pl-space-4); bottom: var(--pl-space-4); max-width: none; }
+  }
 </style>
 </head>
 <body>
@@ -60,10 +106,16 @@
   <div class="sub" id="sub">Loading…</div>
   <div class="stats" id="stats"></div>
   <div class="bar">
-    <input type="search" id="q" placeholder="Search by name, command, PID or user…">
+    <input type="search" id="q" class="tap" aria-label="Search processes" placeholder="Search by name, command, PID or user…">
+    <label class="sortby" for="sort">Sort by
+      <select class="pl-input pl-select tap" id="sort">
+        <option value="cpu">CPU %</option><option value="memory">Memory</option><option value="name">Name</option>
+        <option value="pid">PID</option><option value="user">User</option><option value="age">Running for</option>
+      </select>
+    </label>
     <label><input type="checkbox" id="mine"> Only my processes</label>
     <label><input type="checkbox" id="auto" checked> Auto-refresh (5s)</label>
-    <button class="pl-btn" id="refresh">Refresh</button>
+    <button class="pl-btn tap" id="refresh">Refresh</button>
   </div>
   <table>
     <thead><tr>
@@ -80,7 +132,7 @@
   <div class="empty" id="empty" style="display:none">No processes match.</div>
 
   <dialog id="confirm">
-    <h3 id="cTitle" style="margin-top:0"></h3>
+    <h3 id="cTitle"></h3>
     <p id="cBody"></p>
     <div class="row">
       <button class="pl-btn" id="cCancel">Cancel</button>
@@ -145,7 +197,7 @@ async function load() {
 function render(sum) {
   $('sub').textContent = `${sum.count} processes · signed in as ${state.user || 'unknown'} · updated ${new Date().toLocaleTimeString()}`;
   const s = $('stats'); s.replaceChildren();
-  const stat = (b, span) => s.append(el('div', { class: 'stat' }, [el('b', { text: b }), el('span', { text: span })]));
+  const stat = (b, span) => s.append(el('div', { class: 'stat' }, [el('b', { text: b, title: b }), el('span', { text: span })]));
   stat(String(sum.count), 'processes running');
   stat(cpuLabel(sum), 'of the whole machine\'s CPU');
   stat(fmtMem(sum.mem_total_mb), 'total memory in use');
@@ -153,6 +205,7 @@ function render(sum) {
   if (sum.top_mem) stat(sum.top_mem.name, `largest (${fmtMem(sum.top_mem.mem_mb)})`);
 
   document.querySelectorAll('th[data-sort]').forEach(th => th.classList.toggle('sorted', th.dataset.sort === state.sort));
+  $('sort').value = state.sort;
   const q = $('q').value.trim().toLowerCase();
   const mine = $('mine').checked;
   let list = state.procs.filter(p => (!mine || p.owned !== false) &&
@@ -164,12 +217,15 @@ function render(sum) {
   for (const p of list.slice(0, 400)) {
     const actions = el('td', { class: 'actions' }, [rowActions(p)]);
     rows.append(el('tr', {}, [
-      el('td', {}, [el('div', { class: 'name', text: p.name }), el('div', { class: 'cmd', text: p.command, title: p.command })]),
-      el('td', { class: 'num', text: String(p.pid) }),
-      el('td', { text: p.user }),
-      el('td', { class: 'num' }, [document.createTextNode(p.cpu.toFixed(1)), meter(p.cpu, maxCpu)]),
-      el('td', { class: 'num' }, [document.createTextNode(fmtMem(p.mem_mb)), meter(p.mem_mb, maxMem)]),
-      el('td', { class: 'num', text: p.elapsed }),
+      el('td', { class: 'c-name' }, [el('div', { class: 'name', text: p.name }), el('div', { class: 'cmd', text: p.command, title: p.command })]),
+      el('td', { class: 'num c-pid', text: String(p.pid) }),
+      el('td', { class: 'c-user', text: p.user }),
+      el('td', { class: 'num c-cpu' }, [
+        el('span', {}, [document.createTextNode(p.cpu.toFixed(1)), el('span', { class: 'pct', text: '%' })]),
+        meter(p.cpu, maxCpu),
+      ]),
+      el('td', { class: 'num c-mem' }, [document.createTextNode(fmtMem(p.mem_mb)), meter(p.mem_mb, maxMem)]),
+      el('td', { class: 'num c-age', text: p.elapsed }),
       actions,
     ]));
   }
@@ -203,6 +259,7 @@ $('cOk').onclick = async () => {
 document.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => { state.sort = th.dataset.sort; load(); });
 $('q').oninput = () => render(summaryOf());
 $('mine').onchange = () => render(summaryOf());
+$('sort').onchange = () => { state.sort = $('sort').value; load(); };
 $('refresh').onclick = load;
 $('auto').onchange = () => schedule();
 function summaryOf() { return state._sum || { count: state.procs.length, cpu_machine_pct: 0, cpu_cores: 1, mem_total_mb: 0 }; }

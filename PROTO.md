@@ -38,6 +38,6 @@ make gate    # ruff check . && ruff format --check . && pytest -q && node --test
   `registry.emit("stopped", ...)` (topic `process-manager.stopped`) and
   `registry.navigate("main")`. Tests use the testkit's `FakeRegistry`.
 - The view (`views/index.html`) loads the host design system stylesheet at
-  `<base>/_ds/plugin-kit.css` and styles with `--pl-*` tokens (with fallbacks). No copy of
+  `<base>/_ds/plugin-kit.css` and styles with `--pl-*` tokens (no fallbacks). No copy of
   the DS or of host core modules lives here — do not add one.
 - `engine.py` is stdlib-only (`ps` / `tasklist`), with optional `psutil`.
