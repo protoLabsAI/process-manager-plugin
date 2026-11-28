@@ -37,6 +37,12 @@ make gate    # ruff check . && ruff format --check . && pytest -q && node --test
   `/plugins/process-manager`, bearer-gated data at `/api/plugins/process-manager`),
   `registry.emit("stopped", ...)` (topic `process-manager.stopped`) and
   `registry.navigate("main")`. Tests use the testkit's `FakeRegistry`.
+- The chat card frame (`views/component.html`, kind `process-card`, ADR 0118 D5) runs in a
+  `sandbox="allow-scripts"` iframe: pair/ready/init handshake, `--pl-*` theme over
+  postMessage, one gated `card/<pid>` read for the detail command line, and `openView main`.
+  It never fetches, polls or offers a destructive action. The backend registers and serves it
+  separately; `tests/js/component.test.mjs` runs its script host-free (plus a 360px check in
+  headless Chrome when one is installed).
 - The view (`views/index.html`) loads the host design system stylesheet at
   `<base>/_ds/plugin-kit.css` and styles with `--pl-*` tokens (with fallbacks). No copy of
   the DS or of host core modules lives here — do not add one.
