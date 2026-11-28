@@ -1,6 +1,6 @@
 id: process-manager
 name: Process Manager
-version: 0.1.0
+version: 0.2.0
 description: >-
   See and manage the processes running on this machine: agent tools to list, search,
   inspect and stop processes, plus a console view with a sortable, searchable process
@@ -23,5 +23,9 @@ emits:
     schema: {type: object}
 requires_pip:
   - { pkg: "psutil>=5.9", optional: true }
+# The process-card chat frame (ADR 0118 D5) loads in a sandboxed iframe, which can't carry
+# a bearer — its page is public chrome; its one data read (card/<pid>) stays gated.
+public_paths:
+  - /plugins/process-manager/component.html
 views:
   - { id: main, label: "Processes", icon: Activity, path: /plugins/process-manager/view }
