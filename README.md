@@ -52,8 +52,9 @@ Windows, where plain `tasklist` reports neither).
 ## Develop
 
 ```sh
-pip install -r requirements-dev.txt ruff
-ruff check . && ruff format --check .
-pytest -q
-node --test tests/js/*.test.mjs
+pip install -r requirements-dev.txt   # pins ruff==0.15.10
+make gate                             # = the CI checks below
+# ruff check . && ruff format --check .
+# pytest -q
+# node --test tests/js/*.test.mjs
 ```
