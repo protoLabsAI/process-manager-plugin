@@ -10,8 +10,10 @@ cost). Nothing here claims the host strips the payload from model history.
 Every displayed leaf is a string that has been sanitized (controls/newlines/tabs → spaces,
 bidi overrides/isolates and zero-width characters removed, whitespace collapsed, lone
 surrogates replaced), capped with a middle ellipsis and given U+200B wrap opportunities so no
-unbroken run exceeds ``RUN_MAX`` displayed characters. This is plugin-side shaping only —
-it is not proof of a 360px layout; that needs live-host browser verification.
+unbroken run exceeds ``RUN_MAX`` displayed characters. Table rows are shaped to fit a 360px
+phone (short ``Mem`` header, a ``LABEL_RUN`` wrap cadence in the Process column, short CPU /
+Memory cells); ``tests/js/builtin_table_360.test.mjs`` proves that in headless Chrome against
+the host's real pinned CSS. The plugin cannot style the host, so fit comes from shaping only.
 
 The legacy ``process-card`` frame in ``cards.py`` is separate and untouched.
 """
@@ -28,7 +30,7 @@ TABLE = "table"
 KEYVALUE = "keyvalue"
 KINDS = (TABLE, KEYVALUE)
 
-COLUMNS = ("Process · PID · user · running", "CPU", "Memory")
+COLUMNS = ("Process · PID · user · running", "CPU", "Mem")
 MAX_ROWS = 10
 MAX_ITEMS = 8
 MAX_BYTES = 2048  # serialized UTF-8 props
@@ -47,6 +49,11 @@ STATUS_MAX = 24
 NOTE_MAX = 24
 QUERY_MAX = 20
 RUN_MAX = 16  # longest unbroken run of displayed characters
+# Table first-column wrap run: a tighter U+200B cadence so the Process column can shrink and
+# leave room for CPU / Memory at a 360px phone width (tests/js/builtin_table_360.test.mjs).
+LABEL_RUN = 6
+CPU_CELL_CAP = 9999  # table CPU cells above this read ">9999%"
+MEM_CELL_TB_CAP = 999  # table Memory cells above this read ">999 TB"
 CHILDREN_SHOWN = 3
 
 ZWSP = "​"
@@ -107,22 +114,24 @@ def middle(s: str, limit: int) -> str:
     return s[:head] + ELLIPSIS + (s[-tail:] if tail else "")
 
 
-def _break_at(run: str) -> int:
-    """Where to break an over-long run: after the last punctuation in the first ``RUN_MAX``
-    characters (not too near the start), else a hard break at ``RUN_MAX``."""
-    for i in range(RUN_MAX - 1, 2, -1):
+def _break_at(run: str, limit: int = RUN_MAX) -> int:
+    """Where to break an over-long run: after the last punctuation in the first ``limit``
+    characters (not too near the start), else a hard break at ``limit``."""
+    for i in range(limit - 1, 2, -1):
         if not run[i].isalnum():
             return i + 1
-    return RUN_MAX
+    return limit
 
 
-def wrap(s: str) -> str:
-    """Insert U+200B so every space/ZWSP-free run is at most ``RUN_MAX`` characters."""
+def wrap(s: str, run: int = RUN_MAX) -> str:
+    """Insert U+200B so every space/ZWSP-free run is at most ``run`` (<= ``RUN_MAX``)
+    characters."""
+    run = max(1, min(run, RUN_MAX))
     words = []
     for word in s.split(" "):
         pieces = []
-        while len(word) > RUN_MAX:
-            cut = _break_at(word)
+        while len(word) > run:
+            cut = _break_at(word, run)
             pieces.append(word[:cut])
             word = word[cut:]
         pieces.append(word)
@@ -186,6 +195,26 @@ def mem(value) -> str:
     if gb > 999999:
         return ">999999 GB"
     return f"{gb:.1f} GB" if gb < 100 else f"{gb:.0f} GB"
+
+
+def cpu_cell(value) -> str:
+    """A table CPU cell: ``pct`` capped at ``>9999%`` so the column stays narrow."""
+    v = _num(value)
+    if round(v) > CPU_CELL_CAP:
+        return f">{CPU_CELL_CAP}%"
+    return pct(v)
+
+
+def mem_cell(value) -> str:
+    """A table Memory cell: ``mem`` below 1000 GB, then ``1.2 TB`` / ``128 TB``, capped at
+    ``>999 TB`` so the column stays narrow."""
+    mb = _num(value)
+    if mb / 1024 < 1000:
+        return mem(mb)
+    tb = mb / 1024 / 1024
+    if round(tb) > MEM_CELL_TB_CAP:
+        return f">{MEM_CELL_TB_CAP} TB"
+    return f"{tb:.1f} TB" if tb < 99.95 else f"{tb:.0f} TB"
 
 
 def _when(captured_at) -> str:
@@ -367,10 +396,12 @@ def _label(p, scale: float) -> str:
 
 
 def _row(p, scale: float) -> list:
+    """Process label (wrap opportunities every ``LABEL_RUN`` characters, so it shrinks), plus
+    short CPU / Memory cells — together they fit a 360px phone without clipping."""
     return [
-        display(_label(p, scale), CELL_MAX),
-        display(pct(p.get("cpu")), CELL_MAX),
-        display(mem(p.get("mem_mb")), CELL_MAX),
+        wrap(middle(sanitize(_label(p, scale)), CELL_MAX), LABEL_RUN),
+        display(cpu_cell(p.get("cpu")), CELL_MAX),
+        display(mem_cell(p.get("mem_mb")), CELL_MAX),
     ]
 
 
