@@ -427,7 +427,7 @@ def card_detail(proc) -> dict:
         "mem_mb": proc.get("mem_mb"),
         "mem_pct": proc.get("mem_pct"),
         "elapsed": proc.get("elapsed"),
-        "command": command[:MAX_COMMAND],
+        "command": _clip(command, MAX_COMMAND),
         "command_truncated": len(command) > MAX_COMMAND,
     }
 

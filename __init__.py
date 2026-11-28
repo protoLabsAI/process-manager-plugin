@@ -51,6 +51,7 @@ def register(registry):
         Returns a text table plus a one-line summary (count, total CPU, total memory).
         """
         snap = await asyncio.to_thread(engine.snapshot, sort_by, "", only_mine)
+        limit = max(0, limit)
         s = snap["summary"]
         text = (
             f"{s['count']} processes · CPU {engine.cpu_label(s)} · memory {s['mem_total_mb']:.0f} MB "
@@ -63,6 +64,7 @@ def register(registry):
         """Find processes whose name or command line contains `query` (case-insensitive),
         or whose PID or user equals it. Use to locate a process before inspecting or stopping it."""
         snap = await asyncio.to_thread(engine.snapshot, "cpu", query, False)
+        limit = max(0, limit)
         if not snap["processes"]:
             text = f"No processes match {query!r}."
         else:

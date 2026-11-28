@@ -223,8 +223,18 @@ def test_list_rows_respect_small_and_negative_limit(plugin, procs, encoder):
     _, props = _split(_run(_reg(plugin), "process_list", {"limit": 3, "sort_by": "memory"}))
     assert [r["pid"] for r in props["rows"]][:2] == [4243, 4242] and len(props["rows"]) == 3
     assert props["sort"] == "memory"
-    _, props = _split(_run(_reg(plugin), "process_list", {"limit": -5}))
+    text, props = _split(_run(_reg(plugin), "process_list", {"limit": -5}))
     assert props["rows"] == [] and props["total"] == 18
+    assert text.splitlines()[0].endswith("(sorted by cpu, showing 0)")
+    assert len(text.splitlines()) == 2
+
+
+def test_find_rows_respect_small_and_negative_limit(plugin, procs, encoder):
+    _, props = _split(_run(_reg(plugin), "process_find", {"query": "kid", "limit": 3}))
+    assert len(props["rows"]) == 3
+    text, props = _split(_run(_reg(plugin), "process_find", {"query": "kid", "limit": -5}))
+    assert props["rows"] == [] and props["total"] == 14
+    assert len(text.splitlines()) == 2
 
 
 def test_find_stats_come_from_filtered_set(plugin, procs, encoder, monkeypatch):
@@ -268,7 +278,17 @@ def test_stop_outcome_card_and_unchanged_behavior(plugin, procs, encoder, monkey
     reg = _reg(plugin)
     text, props = _split(_run(reg, "process_stop", {"pid": 4242}))
     assert text == "hog (4242) stopped." and killed and reg.emitted
-    assert props == {**props, "mode": "stop", "pid": 4242, "name": "hog", "ok": True, "exited": True}
+    assert props == {
+        "v": 1,
+        "mode": "stop",
+        "captured_at": props["captured_at"],
+        "pid": 4242,
+        "name": "hog",
+        "ok": True,
+        "exited": True,
+        "action": "quit",
+        "message": "hog (4242) stopped.",
+    }
     assert props["action"] == "quit"
     text, props = _split(_run(reg, "process_stop", {"pid": 900}))
     assert text.startswith("Refused: rootd (900) is owned by root") and len(killed) == 1
@@ -295,13 +315,23 @@ def test_card_route_bounds_command_and_children(plugin, procs, monkeypatch):
     rows[0]["command"] = long_cmd
     monkeypatch.setattr(e, "list_processes", lambda: [dict(r) for r in rows])
     body = _client(plugin).get("/api/plugins/process-manager/card/4242").json()
-    assert body["command"] == long_cmd[:2000] and body["command_truncated"] is True
+    assert body["command"] == long_cmd[:1999] + "…" and body["command_truncated"] is True
     assert len(body["children"]) == 10 and body["children_total"] == 14
     assert body["pid"] == 4242 and body["name"] == "hog" and body["alive"] is True
     assert body["parent"] == {"pid": 1, "name": "launchd"} and body["protected"] is None
     assert body["owned"] is True and body["status"] == "S" and body["mem_mb"] == 300.0
     short = _client(plugin).get("/api/plugins/process-manager/card/900").json()
     assert short["command_truncated"] is False and short["owner_note"] == "owned by root"
+
+
+def test_card_route_replaces_lone_surrogates(plugin, procs, monkeypatch):
+    _, e = _mods(plugin)
+    rows = [dict(r) for r in procs]
+    rows[0]["command"] = "bad\ud800cmd"
+    monkeypatch.setattr(e, "list_processes", lambda: [dict(r) for r in rows])
+    res = _client(plugin).get("/api/plugins/process-manager/card/4242")
+    assert res.status_code == 200
+    assert res.json()["command"] == "bad?cmd"
 
 
 def test_card_route_missing_pid_404(plugin, procs):

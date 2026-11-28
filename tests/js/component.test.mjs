@@ -339,7 +339,7 @@ test("detail: one correlated card/<pid> read with the nonce; skeleton then comma
   assert.ok(host.root.children[0].byClass("pl-skel").length >= 1);
 
   const long = "<b>node</b> " + "x".repeat(2500);
-  host.deliver({ type: "protoComponent:readResult", cid: reads[0].cid, ok: true, status: 200, json: { command: long } });
+  host.deliver({ type: "protoComponent:readResult", cid: reads[0].cid, ok: true, status: 200, json: { command: long.slice(0, 2000), command_truncated: true } });
   sec = host.root.children[0];
   const pre = sec.one("pm-cmd");
   assert.equal(pre.tagName, "PRE");

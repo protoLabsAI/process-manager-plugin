@@ -477,9 +477,9 @@
     if (state.readTimer) { clearTimeout(state.readTimer); state.readTimer = null; }
     if (d.ok) {
       var json = d.json && typeof d.json === 'object' ? d.json : {};
-      var command = typeof json.command === 'string' ? json.command : '';
-      var truncated = command.length > MAX_COMMAND;
-      state.read = { cid: r.cid, status: 'ok', command: truncated ? command.slice(0, MAX_COMMAND) : command, truncated: truncated };
+      var command = str(json.command, MAX_COMMAND);
+      var truncated = json.command_truncated === true;
+      state.read = { cid: r.cid, status: 'ok', command: command, truncated: truncated };
     } else if (d.status === 404) {
       state.read = { cid: r.cid, status: 'exited' };
     } else {
