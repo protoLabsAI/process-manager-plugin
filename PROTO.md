@@ -37,10 +37,23 @@ make gate    # ruff check . && ruff format --check . && pytest -q && node --test
   `/plugins/process-manager`, bearer-gated data at `/api/plugins/process-manager`),
   `registry.emit("stopped", ...)` (topic `process-manager.stopped`),
   `registry.navigate("main")` and, guarded for older hosts, `registry.register_component`
-  (kind `process-card`, `frame="component.html"`, `reads=["card/*"]`; see `cards.py`). Tools
-  append a card via `graph.components.encode_component` (lazy, optional) only when the host
-  accepted the kind; otherwise their text is unchanged. Tests use the testkit's `FakeRegistry`.
-- The chat card frame (`views/component.html`, kind `process-card`, ADR 0118 D5) runs in a
+  (kind `process-card`, `frame="component.html"`, `reads=["card/*"]`; see `cards.py`). Tests
+  use the testkit's `FakeRegistry`.
+- **Chat cards (built-in, v0.3.0 option 2B).** `process_list` / `process_find` /
+  `process_info` / `process_stop` return their unchanged model-facing text plus exactly one
+  final `graph.components.encode_component` payload of a host **core** kind (`table` or
+  `keyvalue`, built and strictly validated in `builtin_cards.py`). The only seam is the
+  encoder (imported lazily, optional): no encoder, no card for the result (zero-match find,
+  unknown PID), or any build/validate/encode failure → exactly the original text. Built-in
+  output never depends on `register_component` or the legacy kind being accepted. Card rows
+  are capped at 10 by `builtin_cards`' own limit clamp (negative → 0 → stats keyvalue); the
+  text table's `limit` handling is separate. Characterized by
+  `tests/test_builtin_tool_output.py` (stub encoder, no core copies).
+- **Legacy `process-card` (v0.2.0) is retained for chat history only.** `cards.register`,
+  the public `component.html` page and the gated `card/<pid>` read stay so cards already in
+  old transcripts keep rendering; new tool results never emit `process-card` (the host
+  accepts only one final payload). `cards.attach` is unused by the tools but kept.
+- The legacy chat card frame (`views/component.html`, kind `process-card`, ADR 0118 D5) runs in a
   `sandbox="allow-scripts"` iframe: pair/ready/init handshake, `--pl-*` theme over
   postMessage, one gated `card/<pid>` read for the detail command line, and `openView main`.
   It never fetches, polls or offers a destructive action. The backend registers and serves it

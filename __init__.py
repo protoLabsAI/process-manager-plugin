@@ -32,15 +32,19 @@ def register(registry):
     The engine is imported HERE, not at module top: test runners may import this file
     standalone (no parent package), where a top-level relative import would fail.
     """
-    from . import cards, engine
+    from . import builtin_cards, cards, engine
 
     raw_access = (registry.config or {}).get("agent_access")
     access = engine.resolve_access(raw_access)
     if raw_access not in (None, "", False) and str(raw_access).strip().lower() != access:
         log.warning("[process-manager] unknown agent_access %r — failing closed to 'off'", raw_access)
     allowed = set(engine.tools_for(access))
-    # The process-card frame (ADR 0118 D5): cards only when the host accepted the kind.
-    card_on = cards.register(registry)
+    # The legacy process-card frame (ADR 0118 D5, v0.2.0) stays registered — with its
+    # component.html page and gated card/<pid> read below — so cards already in chat history
+    # keep rendering. New tool results never emit it: they append exactly one built-in core
+    # ``table``/``keyvalue`` payload (builtin_cards), gated only on the host encoder, never on
+    # this registration succeeding.
+    cards.register(registry)
 
     @tool
     async def process_list(sort_by: str = "cpu", limit: int = 25, only_mine: bool = False) -> str:
@@ -57,7 +61,7 @@ def register(registry):
             f"{s['count']} processes · CPU {engine.cpu_label(s)} · memory {s['mem_total_mb']:.0f} MB "
             f"(sorted by {sort_by}, showing {min(limit, s['count'])})\n" + _table(snap["processes"], limit)
         )
-        return cards.attach(card_on, text, cards.list_props, snap, sort_by, limit)
+        return builtin_cards.attach(text, builtin_cards.list_props, snap, sort_by, limit)
 
     @tool
     async def process_find(query: str, limit: int = 25) -> str:
@@ -69,7 +73,7 @@ def register(registry):
             text = f"No processes match {query!r}."
         else:
             text = f"{len(snap['processes'])} match {query!r}:\n" + _table(snap["processes"], limit)
-        return cards.attach(card_on, text, cards.find_props, snap, query, limit)
+        return builtin_cards.attach(text, builtin_cards.find_props, snap, query, limit)
 
     @tool
     async def process_info(pid: int) -> str:
@@ -78,7 +82,7 @@ def register(registry):
         proc = await asyncio.to_thread(engine.get_process, pid)
         if proc is None:
             return f"No process with PID {pid}."
-        return cards.attach(card_on, json.dumps(proc, indent=2), cards.detail_props, proc)
+        return builtin_cards.attach(json.dumps(proc, indent=2), builtin_cards.info_props, proc)
 
     @tool
     async def process_stop(pid: int, force: bool = False) -> str:
@@ -92,7 +96,7 @@ def register(registry):
         res = await asyncio.to_thread(engine.stop_process, pid, force)
         if res.get("ok"):
             registry.emit("stopped", {"pid": pid, "name": res.get("name"), "force": force})
-        return cards.attach(card_on, res["message"], cards.stop_props, res, pid)
+        return builtin_cards.attach(res["message"], builtin_cards.stop_props, res, pid, force)
 
     @tool
     async def process_open_view() -> str:
