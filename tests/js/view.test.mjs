@@ -160,3 +160,43 @@ test("an agent running as root keeps actions on root's own rows", async () => {
   assert.deepEqual(rows[1].buttons, []);
   assert.deepEqual(rows[1].note, [{ cls: "owner", text: "owned by alice" }]);
 });
+
+test("narrow-width (<=640px) rules exist and base rules hide the mobile-only bits", () => {
+  const css = HTML.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const at = css.indexOf("@media (max-width: 640px)");
+  assert.ok(at >= 0, "missing @media (max-width: 640px) block");
+  const base = css.slice(0, at);
+  const mobile = css.slice(at);
+  for (const rule of ["thead { display: none", "grid-template-columns: repeat(2", ".bar .sortby { display: flex"]) {
+    assert.ok(mobile.includes(rule), `mobile block lacks ${rule}`);
+  }
+  assert.match(mobile, /td\.actions \.pl-btn \{[^}]*min-height: calc\(var\(--pl-space-8\) \+ var\(--pl-space-2\)\)/);
+  assert.ok(base.includes(".bar .sortby { display: none"), "base must hide .sortby");
+  assert.ok(base.includes(".pct { display: none"), "base must hide .pct");
+  assert.doesNotMatch(HTML, /var\(--pl-[\w-]+\s*,/, "no var(--pl-*, fallback) may remain");
+  // Desktop keeps the header row; the search box keeps its own rule (no .pl-input yet).
+  assert.match(HTML, /<thead>/);
+  const search = HTML.match(/<input type="search"[^>]*>/)[0];
+  assert.doesNotMatch(search, /pl-input/);
+  assert.match(search, /aria-label="Search processes"/);
+  assert.match(HTML, /<select class="pl-input pl-select tap" id="sort">/);
+});
+
+test("Sort by select sorts server-side; CPU % sits in a .pct span", async () => {
+  const { byId, calls } = await runView({
+    user: "alice", backend: "ps", summary: SUMMARY, processes: [proc({ pid: 102, name: "mine", cpu: 12.5 })],
+  });
+  assert.equal(byId("sort").value, "cpu"); // render mirrors state.sort into the select
+  const tr = byId("rows").children[0];
+  assert.deepEqual(tr.children.map((td) => td.className), [
+    "c-name", "num c-pid", "c-user", "num c-cpu", "num c-mem", "num c-age", "actions",
+  ]);
+  const cpu = tr.children[3].children[0];
+  assert.equal(cpu.textContent, "12.5%");
+  assert.equal(cpu.children[1].className, "pct");
+  const before = calls.length;
+  byId("sort").value = "name";
+  byId("sort").onchange();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(calls.slice(before).some((c) => c.url.endsWith("/processes?sort=name")));
+});
