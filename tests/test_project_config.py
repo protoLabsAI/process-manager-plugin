@@ -66,7 +66,7 @@ def test_make_gate_matches_ci_checks():
     assert _make_gate() == _ci_checks()
 
 
-def test_version_is_0_2_0_in_both_files():
-    # v0.1.0 is already public and must never move; the process-card frame ships as 0.2.0.
+def test_version_is_0_3_0_in_both_files():
+    # v0.1.0 and v0.2.0 are already public and must never move; the built-in cards ship as 0.3.0.
     manifest = yaml.safe_load((ROOT / "protoagent.plugin.yaml").read_text())
-    assert str(manifest["version"]) == _pyproject()["project"]["version"] == "0.2.0"
+    assert str(manifest["version"]) == _pyproject()["project"]["version"] == "0.3.0"

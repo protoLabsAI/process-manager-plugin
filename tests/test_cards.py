@@ -118,7 +118,7 @@ def test_registers_one_frame_kind_with_card_reads(plugin):
 def test_manifest_declares_public_frame_path_and_versions():
     m = yaml.safe_load((ROOT / "protoagent.plugin.yaml").read_text())
     assert m["public_paths"] == PUBLIC
-    assert m["version"] == "0.2.0" and m["min_protoagent_version"] == "0.262.0"
+    assert m["version"] == "0.3.0" and m["min_protoagent_version"] == "0.262.0"
 
 
 def test_frame_page_route_serves_component(plugin):
