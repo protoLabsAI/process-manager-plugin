@@ -15,5 +15,6 @@ description: Use when the operator asks what is running on their machine, what i
    and the operator agrees, `process_stop(pid, force=True)` — unsaved work is lost.
 5. **Protected processes are refused** (PID 1, core OS processes, this agent and the app
    hosting it). Don't try to work around it; say why it was refused.
-6. "Permission denied" means the process belongs to another user or root; say so — don't escalate.
+6. Other users' processes (e.g. "owned by root") are refused, as is "Permission denied"; say so — don't escalate.
+   If `process_stop` is missing, the operator set Agent access to `read`/`off`: point them to the view.
 7. For browsing, `process_open_view()` opens the Processes view (search, sort, Stop / Force quit).

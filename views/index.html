@@ -41,7 +41,7 @@
   .meter i.very { background: var(--pl-color-status-error); }
   .actions { white-space: nowrap; text-align: right; }
   .actions button { margin-left: 4px; }
-  .lock { color: var(--pl-color-fg-subtle); font-size: var(--pl-font-size-xs, 12px); }
+  .lock, .owner { color: var(--pl-color-fg-subtle); font-size: var(--pl-font-size-xs, 12px); }
   .toast { position: fixed; bottom: 18px; right: 18px; padding: 10px 14px; border-radius: var(--pl-radius-md, 8px);
            background: var(--pl-color-bg-raised); border: 1px solid var(--pl-color-border-strong);
            box-shadow: var(--pl-shadow-card); max-width: 420px; display: none; }
@@ -112,6 +112,21 @@ function meter(v, max) {
   const i = el('i', { class: pct > 80 ? 'very' : pct > 40 ? 'hot' : '' }); i.style.width = pct + '%';
   return el('span', { class: 'meter' }, [i]);
 }
+function cpuLabel(sum) {
+  const cores = sum.cpu_cores || 1;
+  return Math.round(sum.cpu_machine_pct || 0) + '% of ' + cores + (cores === 1 ? ' core' : ' cores');
+}
+// What a row offers. Precedence: protected (never stoppable) > another user's (muted
+// owner note, no buttons) > this agent's own / unknown owner (Stop + Force quit).
+function rowActions(p) {
+  if (p.protected) return el('span', { class: 'lock', text: '🔒 ' + p.protected, title: 'Protected — cannot be stopped here' });
+  if (p.owned === false) return el('span', { class: 'owner', text: p.owner_note || 'owned by another user',
+    title: 'Belongs to another account — this agent can only stop its own processes' });
+  const frag = document.createDocumentFragment();
+  frag.append(el('button', { class: 'pl-btn pl-btn--sm', text: 'Stop', title: 'Ask it to quit (SIGTERM)', onclick: () => ask(p, false) }));
+  frag.append(el('button', { class: 'pl-btn pl-btn--sm', text: 'Force quit', title: 'Kill immediately (SIGKILL)', onclick: () => ask(p, true) }));
+  return frag;
+}
 function toast(msg, ok) {
   const t = $('toast'); t.textContent = msg; t.className = 'toast ' + (ok ? 'ok' : 'err'); t.style.display = 'block';
   clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), 5000);
@@ -132,7 +147,7 @@ function render(sum) {
   const s = $('stats'); s.replaceChildren();
   const stat = (b, span) => s.append(el('div', { class: 'stat' }, [el('b', { text: b }), el('span', { text: span })]));
   stat(String(sum.count), 'processes running');
-  stat(sum.cpu_total.toFixed(0) + '%', 'total CPU in use');
+  stat(cpuLabel(sum), 'of the whole machine\'s CPU');
   stat(fmtMem(sum.mem_total_mb), 'total memory in use');
   if (sum.top_cpu) stat(sum.top_cpu.name, `busiest (${sum.top_cpu.cpu}% CPU)`);
   if (sum.top_mem) stat(sum.top_mem.name, `largest (${fmtMem(sum.top_mem.mem_mb)})`);
@@ -140,19 +155,14 @@ function render(sum) {
   document.querySelectorAll('th[data-sort]').forEach(th => th.classList.toggle('sorted', th.dataset.sort === state.sort));
   const q = $('q').value.trim().toLowerCase();
   const mine = $('mine').checked;
-  let list = state.procs.filter(p => (!mine || p.user === state.user) &&
+  let list = state.procs.filter(p => (!mine || p.owned !== false) &&
     (!q || p.name.toLowerCase().includes(q) || p.command.toLowerCase().includes(q) || String(p.pid) === q || p.user.toLowerCase() === q));
   if (state.sort === 'user') list.sort((a, b) => a.user.localeCompare(b.user));
   const maxCpu = Math.max(100, ...list.map(p => p.cpu));
   const maxMem = Math.max(1, ...list.map(p => p.mem_mb));
   const rows = $('rows'); rows.replaceChildren();
   for (const p of list.slice(0, 400)) {
-    const actions = el('td', { class: 'actions' });
-    if (p.protected) actions.append(el('span', { class: 'lock', text: '🔒 ' + p.protected, title: 'Protected — cannot be stopped here' }));
-    else {
-      actions.append(el('button', { class: 'pl-btn', text: 'Stop', title: 'Ask it to quit (SIGTERM)', onclick: () => ask(p, false) }));
-      actions.append(el('button', { class: 'pl-btn', text: 'Force quit', title: 'Kill immediately (SIGKILL)', onclick: () => ask(p, true) }));
-    }
+    const actions = el('td', { class: 'actions' }, [rowActions(p)]);
     rows.append(el('tr', {}, [
       el('td', {}, [el('div', { class: 'name', text: p.name }), el('div', { class: 'cmd', text: p.command, title: p.command })]),
       el('td', { class: 'num', text: String(p.pid) }),
@@ -173,6 +183,7 @@ function ask(p, force) {
     ? `This kills ${p.name} (PID ${p.pid}) immediately. Unsaved work in it will be lost.`
     : `This asks ${p.name} (PID ${p.pid}) to quit. Most apps save and close cleanly.`;
   $('cOk').textContent = force ? 'Force quit' : 'Stop';
+  $('cOk').className = force ? 'pl-btn pl-btn--danger' : 'pl-btn pl-btn--primary';
   $('confirm').showModal();
 }
 $('cCancel').onclick = () => { pending = null; $('confirm').close(); };
@@ -194,7 +205,7 @@ $('q').oninput = () => render(summaryOf());
 $('mine').onchange = () => render(summaryOf());
 $('refresh').onclick = load;
 $('auto').onchange = () => schedule();
-function summaryOf() { return state._sum || { count: state.procs.length, cpu_total: 0, mem_total_mb: 0 }; }
+function summaryOf() { return state._sum || { count: state.procs.length, cpu_machine_pct: 0, cpu_cores: 1, mem_total_mb: 0 }; }
 const _render = render;
 render = (sum) => { state._sum = sum; _render(sum); };
 function schedule() { clearInterval(timer); if ($('auto').checked) timer = setInterval(load, 5000); }

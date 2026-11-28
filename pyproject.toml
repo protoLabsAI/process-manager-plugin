@@ -11,3 +11,6 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+# The vendored testkit is a verbatim copy of protoAgent's graph/plugins/testkit.py — never
+# reformat it, or a refresh shows a spurious diff.
+extend-exclude = ["tests/_plugin_testkit.py"]

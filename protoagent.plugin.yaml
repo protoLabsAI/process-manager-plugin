@@ -6,7 +6,17 @@ description: >-
   inspect and stop processes, plus a console view with a sortable, searchable process
   table and Stop / Force quit buttons. Core OS processes and the agent itself are protected.
 enabled: false
+# Metadata only: this repo does not exist yet — the operator decides whether to create it.
+repository: https://github.com/protoLabsAI/process-manager-plugin
+min_protoagent_version: "0.262.0"
 config_section: process_manager
+config:
+  agent_access: stop        # off | read (list/find/inspect/open view) | stop (+ process_stop)
+
+# Settings ▸ Plugins ▸ Process Manager. Gates the AGENT's tools at registration (a settings
+# change rebuilds the toolset); the operator's Stop / Force quit in the view is unaffected.
+settings:
+  - { key: agent_access, label: "Agent access", type: select, options: [stop, read, "off"], description: "What the agent may do with processes on this machine. stop: list, find and inspect them, open the Processes view, and stop one (after confirming with you). read: everything except stopping. off: no process tools at all. An unrecognized value counts as off. Your own Stop / Force quit buttons in the Processes view are not affected." }
 emits:
   - topic: process-manager.stopped
     summary: A process was stopped from a tool or the view

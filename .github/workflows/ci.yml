@@ -1,5 +1,8 @@
 name: CI
 
+# Lint + test host-free on a GitHub-hosted runner (only requirements-dev.txt). The Python
+# suite stops only throwaway child processes it spawns; the view test runs the real page
+# script against a stub DOM in Node.
 on:
   pull_request:
   push:
@@ -9,14 +12,28 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt ruff
-      # Lint the whole plugin; format-check only tests/ (the generated starter
-      # __init__ is yours to shape). Broaden to `ruff format --check .` once you've
-      # run `ruff format .` on your code.
-      - run: ruff check . && ruff format --check tests/
-      - run: pytest -q
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dev deps
+        run: pip install -r requirements-dev.txt ruff
+
+      - name: Lint
+        run: ruff check . && ruff format --check .
+
+      - name: Test (Python)
+        run: pytest -q
+
+      - name: Test (view JS)
+        run: node --test tests/js/*.test.mjs
