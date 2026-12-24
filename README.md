@@ -4,6 +4,17 @@ A **protoAgent plugin** that shows what is running on the machine and lets you (
 allow it, the agent) stop a runaway process — like Activity Monitor / Task Manager, inside
 the console.
 
+## Install
+
+Needs protoAgent **0.262.0 or newer**. Run from your protoAgent checkout, or use
+**Settings → Plugins** in the console:
+
+```sh
+python -m server plugin install https://github.com/protoLabsAI/process-manager-plugin
+```
+
+It installs **disabled**. Enable it in **Settings → Plugins**.
+
 ## What it does
 
 - A **Processes** console view: a sortable, searchable process table (name, PID, user, CPU,
@@ -20,13 +31,18 @@ the console.
 - **Protected processes are always refused** (tools, API and view): PID ≤ 1, critical OS
   processes (`launchd`, `WindowServer`, `systemd`, `csrss.exe`, …) and this agent's own process
   and the app running it.
-- **Only this agent's own account's processes are stoppable.** Another user's rows (e.g.
+- **Only this agent's own account's processes are stoppable** (except on Windows without
+  `psutil`: the owner is unknown there, so Stop is allowed on any unprotected process).
+   Another user's rows (e.g.
   root's, when the agent runs as you) show a muted *owned by root* note instead of buttons,
   and the API/tool refuse them. Ownership is matched by effective uid, so an agent running as
   root keeps Stop on root's processes. Protection wins over ownership.
 - Stop sends SIGTERM (`taskkill`); Force quit sends SIGKILL (`taskkill /F`) and loses unsaved work.
 - The view page is public chrome (an iframe can't carry a bearer); every data and stop
   route is under the bearer-gated `/api/plugins/process-manager`.
+- **The agent's confirmation is an instruction, not a lock.** The skill and tool description tell
+  it to confirm before stopping. No code enforces that. Set `agent_access: read` if the agent
+  must not stop anything.
 - Off by default (`enabled: false`): enable it deliberately.
 
 ## Agent access
